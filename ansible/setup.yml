@@ -788,6 +788,26 @@
             state: directory
             mode: '0755'
 
+        # a real directory, so stow links ignore itself. if stow linked the whole
+        # directory, the backup below would rename this repo's copy of ignore
+        - name: Check whether the git config directory is a link
+          ansible.builtin.stat:
+            path: "{{ ansible_facts.env.HOME }}/.config/git"
+            follow: false
+          register: git_config_dir
+
+        - name: Remove the git config directory link
+          ansible.builtin.file:
+            path: "{{ ansible_facts.env.HOME }}/.config/git"
+            state: absent
+          when: git_config_dir.stat.islnk | default(false)
+
+        - name: Ensure git config directory exists
+          ansible.builtin.file:
+            path: "{{ ansible_facts.env.HOME }}/.config/git"
+            state: directory
+            mode: '0755'
+
         - name: Check for existing configs that would conflict with stow
           ansible.builtin.stat:
             path: "{{ item }}"
