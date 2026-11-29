@@ -1,0 +1,29 @@
+layout {
+    default_tab_template {
+        pane size=1 borderless=true {
+            plugin location="tab-bar"
+        }
+        children
+        pane size=1 borderless=true {
+            plugin location="status-bar"
+        }
+    }
+    tab name="project" focus=true {
+        pane split_direction="vertical" {
+            pane size="33%" stacked=true {
+                pane name="docs" expanded=true command="bash" {
+                    args "-lc" "exec bash"
+                }
+                pane name="test" command="bash" {
+                    args "-lc" "exec bash"
+                }
+                pane name="shell" command="bash" {
+                    args "-lc" "exec bash"
+                }
+            }
+            pane name="nvim" focus=true command="bash" {
+                args "-lc" "nvim; exec bash"
+            }
+        }
+    }
+}
