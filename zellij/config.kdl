@@ -1,6 +1,6 @@
 // ansible/setup.yml sets the windows user's ZELLIJ_CONFIG_DIR to this
-// directory's \\wsl.localhost path, so zellij finds this file and layouts/.
-// On native linux it links both into ~/.config/zellij/.
+// directory's \\wsl.localhost path, so zellij finds this file, layouts/ and
+// keybinds/. On native linux it links all three into ~/.config/zellij/.
 
 keybinds preset="custom" {
     shared {
@@ -205,9 +205,9 @@ theme "catppuccin-macchiato"
 // "bash" on both: on windows it's System32\bash.exe, which starts WSL
 default_shell "bash"
 
-default_layout "compact"
+default_layout "default"
 
-pane_frames true
+pane_frames false
 mouse_mode true
 scroll_buffer_size 50000
 
@@ -242,4 +242,5 @@ web_server false
 explicit_theme_hue "dark"
 pane_frame_style "full"
 attach_to_session true
-bars_hidden_on_start "all"
+bars_hidden_on_start "none"
+session_indicator false

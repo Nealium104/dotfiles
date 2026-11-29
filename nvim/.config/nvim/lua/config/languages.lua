@@ -73,6 +73,7 @@ return {
    javascript = {
       filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact" },
       servers = { "ts_ls" },
+      mason = { "js-debug-adapter" }, -- nvim-dap (plugins/dap.lua)
       parsers = { "javascript", "typescript", "tsx", "jsdoc" },
       formatters = { "prettier" },
       indent = 2,

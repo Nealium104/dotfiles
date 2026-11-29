@@ -103,7 +103,10 @@ core_packages:
   - mkcert
   - direnv # per-project environment variables, from a .envrc
   - pinentry-curses # rbw asks for the vault password through it
-  - keepassxc-minimal # for keepassxc-cli; drops the browser integration and the other extras in keepassxc-full
+  # for keepassxc-cli. keepassxc-minimal drops the browser integration and the
+  # other extras in keepassxc-full, but ubuntu only split the package in 25.04;
+  # 24.04 has just the one keepassxc
+  - "{{ 'keepassxc' if ansible_facts.distribution_version is version('25.04', '<') else 'keepassxc-minimal' }}"
   # from the repos in apt_repos below
   - gh
   - vagrant

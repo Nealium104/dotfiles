@@ -355,6 +355,14 @@
           changed_when: "'Nothing to upgrade' not in uv_upgrade.stdout + uv_upgrade.stderr"
           when: upgrade | bool
 
+        # mason's nginx-language-server needs python <3.14, newer than the
+        # distro's; mason falls back to a versioned python3.X on PATH, and uv
+        # links one into ~/.local/bin (on nvim_install_path)
+        - name: Install python 3.13 for mason
+          ansible.builtin.command:
+            cmd: "{{ ansible_facts.env.HOME }}/.cargo/bin/uv python install 3.13"
+            creates: "{{ ansible_facts.env.HOME }}/.local/bin/python3.13"
+
         - name: Ensure bash completion directory exists
           ansible.builtin.file:
             path: "{{ ansible_facts.env.HOME }}/.local/share/bash-completion/completions"
@@ -395,21 +403,6 @@
               ansible.builtin.command:
                 cmd: "sh {{ tmp.path }}/webi-install.sh"
                 creates: "{{ ansible_facts.env.HOME }}/.local/bin/webi"
-
-        # the native build, keeps itself up to date
-        - name: Install claude code
-          when: not (ansible_facts.env.HOME ~ '/.local/bin/claude') is exists
-          block:
-            - name: Download claude code installer
-              ansible.builtin.get_url:
-                url: https://claude.ai/install.sh
-                dest: "{{ tmp.path }}/claude-install.sh"
-                mode: '0755'
-
-            - name: Run claude code installer
-              ansible.builtin.command:
-                cmd: "bash {{ tmp.path }}/claude-install.sh"
-                creates: "{{ ansible_facts.env.HOME }}/.local/bin/claude"
 
         - name: Install composer
           become: true
@@ -855,50 +848,28 @@
                 state: directory
                 mode: '0755'
 
-            - name: Link zellij config.kdl and layouts
+            # keybinds/ used to be a real directory holding a written custom.kdl.
+            # drop that copy so the link below can replace the empty directory
+            - name: Look for an old written keybinds directory
+              ansible.builtin.stat:
+                path: "{{ ansible_facts.env.HOME }}/.config/zellij/keybinds"
+                follow: false
+              register: zellij_keybinds_dest
+
+            - name: Remove the old written custom.kdl
+              ansible.builtin.file:
+                path: "{{ ansible_facts.env.HOME }}/.config/zellij/keybinds/custom.kdl"
+                state: absent
+              when: zellij_keybinds_dest.stat.isdir | default(false)
+
+            # force only replaces an empty directory; anything else in there fails
+            - name: Link zellij config.kdl, layouts and keybinds
               ansible.builtin.file:
                 src: "{{ dotfiles_dir }}/zellij/{{ item }}"
                 dest: "{{ ansible_facts.env.HOME }}/.config/zellij/{{ item }}"
                 state: link
-              loop: [config.kdl, layouts]
-
-            # keybinds/ is written rather than linked, so this machine gets its
-            # own unlock key (zellij_unlock in group_vars). edits to custom.kdl
-            # reach native linux on the next playbook run
-            - name: Write the zellij keybinds with this machine's unlock key
-              vars:
-                zellij_keybinds_dir: "{{ ansible_facts.env.HOME }}/.config/zellij/keybinds"
-                zellij_keybinds_src: "{{ lookup('ansible.builtin.file', dotfiles_dir ~ '/zellij/keybinds/custom.kdl', rstrip=false) }}"
-                zellij_unlock_line: 'unlock "Ctrl g"'
-              block:
-                - name: Check custom.kdl still sets the unlock key this replaces
-                  ansible.builtin.assert:
-                    that: zellij_unlock_line in zellij_keybinds_src
-                    fail_msg: "zellij/keybinds/custom.kdl has no '{{ zellij_unlock_line }}' line to swap for {{ zellij_unlock }}"
-                    quiet: true
-
-                - name: Look for an old keybinds symlink
-                  ansible.builtin.stat:
-                    path: "{{ zellij_keybinds_dir }}"
-                  register: zellij_keybinds_dest
-
-                - name: Remove the old keybinds symlink
-                  ansible.builtin.file:
-                    path: "{{ zellij_keybinds_dir }}"
-                    state: absent
-                  when: zellij_keybinds_dest.stat.islnk | default(false)
-
-                - name: Ensure the zellij keybinds directory exists
-                  ansible.builtin.file:
-                    path: "{{ zellij_keybinds_dir }}"
-                    state: directory
-                    mode: '0755'
-
-                - name: Write custom.kdl
-                  ansible.builtin.copy:
-                    content: "{{ zellij_keybinds_src | replace(zellij_unlock_line, 'unlock \"' ~ zellij_unlock ~ '\"') }}"
-                    dest: "{{ zellij_keybinds_dir }}/custom.kdl"
-                    mode: '0644'
+                force: "{{ item == 'keybinds' }}"
+              loop: [config.kdl, layouts, keybinds]
 
         # needs the config stowed above, plus node (npm servers), go (gopls) and
         # python3-venv (python servers) from earlier tasks. plugins go to the
