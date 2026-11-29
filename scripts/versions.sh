@@ -70,3 +70,11 @@ if [ -x "$choco" ]; then
     row "$font" "$(awk -F'|' -v f="$font" 'tolower($1) == tolower(f) { print $2 }' <<<"$choco_installed")" latest
   done
 fi
+
+# so does the windows zellij, at the same pin as the linux one
+if [ -x /mnt/c/Windows/System32/cmd.exe ]; then
+  localappdata=$(cd /mnt/c && cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')
+  zellij_win="$(wslpath -u "$localappdata" 2>/dev/null)/Zellij/zellij.exe"
+  row "zellij (windows)" "$( [ -x "$zellij_win" ] && cd /mnt/c && ver "$zellij_win" --version)" \
+    "$(sed -nE 's/^ *- *\{ *name: *zellij,.*version: *([^ }]+).*/\1/p' "$vars")"
+fi

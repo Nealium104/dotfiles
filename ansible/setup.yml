@@ -419,7 +419,7 @@
             mode: '0755'
             force: "{{ upgrade | bool }}"
 
-        - name: Install nerd fonts, wezterm and autohotkey on windows with chocolatey
+        - name: Install nerd fonts, wezterm and autohotkey with chocolatey, and zellij, on windows
           when: is_wsl
           block:
             # chocolatey isn't on WSL's copy of the windows PATH until WSL restarts.
@@ -484,6 +484,125 @@
                 src: "{{ dotfiles_dir }}/wezterm/.config/wezterm/windows-loader.lua"
                 dest: "{{ windows_profile.stdout }}/.wezterm.lua"
                 backup: true
+
+            # official release zip rather than zellij.dev/launch.ps1, which
+            # runs whatever "latest" is from %TEMP% without checking it. the
+            # version comes from cargo_packages_native so it matches linux;
+            # bumping that pin replaces this one too. no admin, so no UAC.
+            # the release's sha256sum covers the exes inside the zip, so they're
+            # checked after unpacking and before they're copied into place
+            - name: Install zellij on windows
+              vars:
+                zellij_win_version: "{{ cargo_packages_native | selectattr('name', 'eq', 'zellij') | map(attribute='version') | first }}"
+                zellij_win_dir: "{{ windows_profile.stdout }}/AppData/Local/Zellij"
+                zellij_win_release: "https://github.com/zellij-org/zellij/releases/download/v{{ zellij_win_version }}/zellij-x86_64-pc-windows-msvc"
+              block:
+                - name: Check the installed windows zellij version
+                  ansible.builtin.command:
+                    argv: ["{{ zellij_win_dir }}/zellij.exe", --version]
+                    chdir: /mnt/c
+                  register: zellij_win_installed
+                  changed_when: false
+                  failed_when: false
+                  check_mode: false
+
+                # copying fails if zellij.exe is running on windows, since
+                # windows locks a running exe. quit it and rerun
+                - name: Download, verify and copy in the windows zellij
+                  when: zellij_win_version not in zellij_win_installed.stdout | default('')
+                  block:
+                    - name: Create a temporary directory for the zellij download
+                      ansible.builtin.tempfile:
+                        state: directory
+                        suffix: zellij
+                      register: zellij_tmp
+
+                    - name: Download the windows zellij release
+                      ansible.builtin.get_url:
+                        url: "{{ zellij_win_release }}.zip"
+                        dest: "{{ zellij_tmp.path }}/zellij.zip"
+                        mode: '0644'
+
+                    - name: Unpack the windows zellij release
+                      ansible.builtin.unarchive:
+                        src: "{{ zellij_tmp.path }}/zellij.zip"
+                        dest: "{{ zellij_tmp.path }}"
+                        remote_src: true
+
+                    - name: Fetch the windows zellij checksums
+                      ansible.builtin.uri:
+                        url: "{{ zellij_win_release }}.sha256sum"
+                        return_content: true
+                      register: zellij_sums
+
+                    # each line is "<sha256>  target/release/<name>.exe"
+                    - name: Hash the unpacked zellij exes
+                      ansible.builtin.stat:
+                        path: "{{ zellij_tmp.path }}/{{ item.split()[1] | basename }}"
+                        checksum_algorithm: sha256
+                      loop: "{{ zellij_sums.content.splitlines() | select }}"
+                      register: zellij_exes
+
+                    - name: Check the zellij exes against the release checksums
+                      ansible.builtin.assert:
+                        that:
+                          - item.stat.exists
+                          - item.stat.checksum == item.item.split()[0]
+                        fail_msg: "{{ item.item.split()[1] | basename }} doesn't match the release checksum"
+                        quiet: true
+                      loop: "{{ zellij_exes.results }}"
+                      loop_control:
+                        label: "{{ item.item.split()[1] | basename }}"
+
+                    - name: Ensure the windows zellij directory exists
+                      ansible.builtin.file:
+                        path: "{{ zellij_win_dir }}"
+                        state: directory
+                        mode: '0755'
+
+                    # /mnt/c is mounted with metadata (wsl.conf), so the zip's
+                    # 0644 sticks unless it's set here, and WSL then can't run
+                    # zellij.exe for the version check above.
+                    # no remote_src: that path renames its temp file into
+                    # place with the fd still open, and drvfs can't find the
+                    # file by path until it closes, so the chmod after fails
+                    # with ENOENT. the connection is local, so src is here anyway
+                    - name: Copy the zellij exes into place on windows
+                      ansible.builtin.copy:
+                        src: "{{ item.stat.path }}"
+                        dest: "{{ zellij_win_dir }}/"
+                        mode: '0755'
+                      loop: "{{ zellij_exes.results }}"
+                      loop_control:
+                        label: "{{ item.stat.path | basename }}"
+
+                  always:
+                    - name: Remove the zellij download
+                      ansible.builtin.file:
+                        path: "{{ zellij_tmp.path }}"
+                        state: absent
+                      when: zellij_tmp.path is defined
+
+                # edits the registry value directly: [Environment]'s Path
+                # round trip would flatten %VAR% entries already in it. new
+                # windows terminals see it after explorer restarts or a sign-out
+                - name: Put the windows zellij on the windows user PATH
+                  ansible.builtin.command:
+                    argv:
+                      - powershell.exe
+                      - -NoProfile
+                      - -Command
+                      - >-
+                        $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames');
+                        $entries = $path -split ';';
+                        if ($entries -notcontains '%LOCALAPPDATA%\Zellij' -and $entries -notcontains "$env:LOCALAPPDATA\Zellij") {
+                        Set-ItemProperty HKCU:\Environment Path ((($entries -ne '') + '%LOCALAPPDATA%\Zellij') -join ';') -Type ExpandString;
+                        'changed' }
+                    chdir: /mnt/c
+                    # pass the $vars through to powershell untouched
+                    expand_argument_vars: false
+                  register: zellij_path
+                  changed_when: "'changed' in zellij_path.stdout"
 
             # windows-native zellij reads its config straight from WSL, the way
             # the wezterm loader does. kdl has no include, so this points
@@ -742,6 +861,44 @@
                 dest: "{{ ansible_facts.env.HOME }}/.config/zellij/{{ item }}"
                 state: link
               loop: [config.kdl, layouts]
+
+            # keybinds/ is written rather than linked, so this machine gets its
+            # own unlock key (zellij_unlock in group_vars). edits to custom.kdl
+            # reach native linux on the next playbook run
+            - name: Write the zellij keybinds with this machine's unlock key
+              vars:
+                zellij_keybinds_dir: "{{ ansible_facts.env.HOME }}/.config/zellij/keybinds"
+                zellij_keybinds_src: "{{ lookup('ansible.builtin.file', dotfiles_dir ~ '/zellij/keybinds/custom.kdl', rstrip=false) }}"
+                zellij_unlock_line: 'unlock "Ctrl g"'
+              block:
+                - name: Check custom.kdl still sets the unlock key this replaces
+                  ansible.builtin.assert:
+                    that: zellij_unlock_line in zellij_keybinds_src
+                    fail_msg: "zellij/keybinds/custom.kdl has no '{{ zellij_unlock_line }}' line to swap for {{ zellij_unlock }}"
+                    quiet: true
+
+                - name: Look for an old keybinds symlink
+                  ansible.builtin.stat:
+                    path: "{{ zellij_keybinds_dir }}"
+                  register: zellij_keybinds_dest
+
+                - name: Remove the old keybinds symlink
+                  ansible.builtin.file:
+                    path: "{{ zellij_keybinds_dir }}"
+                    state: absent
+                  when: zellij_keybinds_dest.stat.islnk | default(false)
+
+                - name: Ensure the zellij keybinds directory exists
+                  ansible.builtin.file:
+                    path: "{{ zellij_keybinds_dir }}"
+                    state: directory
+                    mode: '0755'
+
+                - name: Write custom.kdl
+                  ansible.builtin.copy:
+                    content: "{{ zellij_keybinds_src | replace(zellij_unlock_line, 'unlock \"' ~ zellij_unlock ~ '\"') }}"
+                    dest: "{{ zellij_keybinds_dir }}/custom.kdl"
+                    mode: '0644'
 
         # needs the config stowed above, plus node (npm servers), go (gopls) and
         # python3-venv (python servers) from earlier tasks. plugins go to the
