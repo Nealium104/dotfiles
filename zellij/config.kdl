@@ -1,4 +1,4 @@
-// ansible/setup.yml sets the windows user's ZELLIJ_CONFIG_DIR to this
+// ansible/setup.yml symlinks the windows %APPDATA%\Zellij\config to this
 // directory's \\wsl.localhost path, so zellij finds this file, layouts/ and
 // keybinds/. On native linux it links all three into ~/.config/zellij/.
 
