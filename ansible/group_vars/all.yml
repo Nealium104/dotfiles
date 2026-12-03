@@ -182,7 +182,7 @@ cargo_packages:
 
 # cargo_packages for native linux only. WSL uses the windows zellij.exe, which
 # setup.yml installs from the release at this same zellij version and points
-# at zellij/ through a %APPDATA%\Zellij\config symlink
+# at zellij/ through a symlink at its default config dir
 cargo_packages_native:
   - { name: zellij, bin: zellij, version: 0.46.0 }
 

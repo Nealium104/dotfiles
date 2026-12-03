@@ -598,11 +598,12 @@
                   changed_when: "'changed' in zellij_path.stdout"
 
             # windows-native zellij reads its config straight from WSL, the way
-            # the wezterm loader does: %APPDATA%\Zellij\config (zellij's
-            # default config dir on windows) is a symlink to zellij/ here, so
-            # it also gets layouts/ and keybinds/. SHELL=wsl.exe makes new
-            # zellij panes open WSL. ZELLIJ_CONFIG_DIR / ZELLIJ_CONFIG_FILE
-            # were the old way; they're removed if still set
+            # the wezterm loader does. its default config dir is a symlink to
+            # zellij/, as zellij's server looks for layouts there and ignores
+            # ZELLIJ_CONFIG_DIR. a junction can't point at WSL, so this needs a
+            # real symlink, and a UAC prompt to make it. whatever was there is
+            # kept as config.pre-link-<time>, and put back if linking fails
+            # SHELL=wsl.exe makes new zellij panes open WSL
             - name: Point windows zellij at the config in WSL
               when: (windows_profile.stdout ~ '/AppData/Local/Zellij/zellij.exe') is exists
               block:
@@ -613,7 +614,53 @@
                   changed_when: false
                   check_mode: false
 
-                - name: Set SHELL to wsl.exe for the windows user
+                # powershell 5 leaves the leading \\ off a UNC link's target and
+                # puts UNC\ there instead. [char]34 is a double quote, which
+                # wouldn't survive the trip through WSL
+                - name: Link the windows zellij config dir to WSL
+                  ansible.builtin.command:
+                    argv:
+                      - powershell.exe
+                      - -NoProfile
+                      - -Command
+                      - >-
+                        $ErrorActionPreference = 'Stop';
+                        $want = '{{ zellij_config_win.stdout | trim }}';
+                        $parent = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Zellij';
+                        $link = Join-Path $parent 'config';
+                        function Test-Link {
+                        $i = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue;
+                        ($null -ne $i) -and ($i.LinkType -eq 'SymbolicLink') -and
+                        ((@($i.Target)[0] -replace '^UNC\\', '\\') -eq $want) };
+                        if (Test-Link) { exit 0 };
+                        [void][IO.Directory]::CreateDirectory($parent);
+                        $old = $null;
+                        $there = Get-ChildItem -LiteralPath $parent -Force | Where-Object { $_.Name -eq 'config' };
+                        if ($there) {
+                        $old = $link + '.pre-link-' + (Get-Date -Format 'yyyyMMddHHmmss');
+                        [IO.Directory]::Move($link, $old) };
+                        try {
+                        $q = [char]34;
+                        $mk = '/d /s /c ' + $q + 'mklink /D ' + $q + $link + $q + ' ' + $q + $want + $q + $q;
+                        $p = Start-Process cmd.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList $mk;
+                        if ($p.ExitCode -ne 0) { throw ('mklink exited ' + $p.ExitCode) };
+                        if (-not (Test-Link)) { throw 'the link has the wrong target' };
+                        if (-not (Test-Path -LiteralPath (Join-Path $link 'config.kdl'))) { throw 'config.kdl is not readable through the link' };
+                        'changed'
+                        } catch {
+                        $i = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue;
+                        if ($i -and $i.LinkType) { $i.Delete() };
+                        if ($old) { [IO.Directory]::Move($old, $link) };
+                        [Console]::Error.WriteLine($_.ToString());
+                        exit 1 }
+                    chdir: /mnt/c
+                    # pass the $vars through to powershell untouched
+                    expand_argument_vars: false
+                  register: zellij_link
+                  changed_when: "'changed' in zellij_link.stdout"
+
+                # how the config used to be found; either one would override the link
+                - name: Set SHELL and unset the old zellij config variables for the windows user
                   ansible.builtin.command:
                     argv:
                       - powershell.exe
@@ -622,45 +669,13 @@
                       - >-
                         if ([Environment]::GetEnvironmentVariable('SHELL', 'User') -ne 'wsl.exe') {
                         [Environment]::SetEnvironmentVariable('SHELL', 'wsl.exe', 'User'); 'changed' }
-                        foreach ($old in 'ZELLIJ_CONFIG_DIR', 'ZELLIJ_CONFIG_FILE') {
-                        if ($null -ne [Environment]::GetEnvironmentVariable($old, 'User')) {
-                        [Environment]::SetEnvironmentVariable($old, $null, 'User'); 'changed' } }
+                        foreach ($name in 'ZELLIJ_CONFIG_DIR', 'ZELLIJ_CONFIG_FILE') {
+                        if ($null -ne [Environment]::GetEnvironmentVariable($name, 'User')) {
+                        [Environment]::SetEnvironmentVariable($name, $null, 'User'); 'changed' } }
                     chdir: /mnt/c
                     expand_argument_vars: false
                   register: zellij_env
                   changed_when: "'changed' in zellij_env.stdout"
-
-                # a symlink needs developer mode or admin. it's tried without
-                # admin first, then elevated, which raises a UAC prompt. a real
-                # directory already at config is left alone and fails the task
-                - name: Symlink the windows zellij config dir to the one in WSL
-                  ansible.builtin.command:
-                    argv:
-                      - powershell.exe
-                      - -NoProfile
-                      - -Command
-                      - >-
-                        $ErrorActionPreference = 'Stop';
-                        $link = Join-Path $env:APPDATA 'Zellij\config';
-                        $want = '{{ zellij_config_win.stdout | trim }}';
-                        $item = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue;
-                        if ($item -and $item.LinkType -ne 'SymbolicLink') {
-                        [Console]::Error.WriteLine("$link exists and isn't a symlink; move it aside and rerun"); exit 1 }
-                        if ($item -and (($item.Target | Select-Object -First 1) -replace '^UNC\\', '\\') -eq $want) { exit 0 }
-                        if ($item) { $item.Delete() }
-                        New-Item -ItemType Directory -Force -Path (Split-Path $link) | Out-Null;
-                        try { New-Item -ItemType SymbolicLink -Path $link -Target $want | Out-Null }
-                        catch {
-                        $cmd = "New-Item -ItemType SymbolicLink -Path '$link' -Target '$want' -ErrorAction Stop | Out-Null";
-                        $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd));
-                        $p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Minimized
-                        -ArgumentList '-NoProfile', '-EncodedCommand', $enc;
-                        if ($p.ExitCode -ne 0) { exit $p.ExitCode } }
-                        'changed'
-                    chdir: /mnt/c
-                    expand_argument_vars: false
-                  register: zellij_link
-                  changed_when: "'changed' in zellij_link.stdout"
 
             # asked of windows rather than built from the profile path:
             # Documents may be redirected into OneDrive

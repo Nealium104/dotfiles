@@ -1,4 +1,4 @@
-// ansible/setup.yml symlinks the windows %APPDATA%\Zellij\config to this
+// ansible/setup.yml links the windows user's %APPDATA%\Zellij\config to this
 // directory's \\wsl.localhost path, so zellij finds this file, layouts/ and
 // keybinds/. On native linux it links all three into ~/.config/zellij/.
 
@@ -202,8 +202,6 @@ web_client {
 }
 
 theme "catppuccin-macchiato"
-// "bash" on both: on windows it's System32\bash.exe, which starts WSL
-default_shell "bash"
 
 default_layout "default"
 
