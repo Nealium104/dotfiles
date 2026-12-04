@@ -118,8 +118,6 @@ command -v wsl-open >/dev/null && export BROWSER=wsl-open
 
 export ANSIBLE_SSH_ARGS='-o ControlMaster=auto -o ControlPersist=60s -o ServerAliveInterval=5'
 
-# webi puts the tools it installs on PATH through envman
-[ -s "$HOME/.config/envman/load.sh" ] && source "$HOME/.config/envman/load.sh"
 [ -s "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
 command -v zoxide >/dev/null && eval "$(zoxide init bash)"
@@ -134,3 +132,7 @@ command -v direnv >/dev/null && eval "$(direnv hook bash)"
 
 # opencode
 export PATH=/home/neal/.opencode/bin:$PATH
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/neal/.local/bin:$PATH"

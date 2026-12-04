@@ -120,14 +120,14 @@
         label: "{{ item.name }}"
       when: item.replaced_by is exists
 
-    - name: Drop the old go from envman's PATH
-      ansible.builtin.lineinfile:
-        path: "{{ home }}/.config/envman/PATH.env"
-        line: 'export PATH="$HOME/.local/opt/go/bin:$PATH"'
+    - name: Remove retired webi and envman files
+      ansible.builtin.file:
+        path: "{{ item }}"
         state: absent
-      when:
-        - "'/usr/local/go/bin/go' is exists"
-        - (home ~ '/.config/envman/PATH.env') is exists
+      loop:
+        - "{{ home }}/.local/bin/webi"
+        - "{{ home }}/.local/bin/pathman"
+        - "{{ home }}/.config/envman"
 
     - name: Find broken symlinks in ~/.local/bin
       ansible.builtin.command:

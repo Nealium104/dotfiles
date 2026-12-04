@@ -796,6 +796,13 @@
                 state: started
                 enabled: true
 
+        - name: Add current user to incus-admin group
+          become: true
+          ansible.builtin.user:
+            name: "{{ lookup('env', 'USER') }}"
+            groups: incus-admin
+            append: true
+
         # a real directory, so stow links the theme file into it rather than
         # linking ~/.config/btop itself (btop would then write its config and
         # log into this repo)
@@ -858,6 +865,7 @@
             - "{{ ansible_facts.env.HOME }}/.config/fish/conf.d/catppuccin.fish"
             - "{{ ansible_facts.env.HOME }}/.config/gh/config.yml"
             - "{{ ansible_facts.env.HOME }}/.config/git/ignore"
+            - "{{ ansible_facts.env.HOME }}/.config/lazygit"
             - "{{ ansible_facts.env.HOME }}/.config/nvim"
             - "{{ ansible_facts.env.HOME }}/.config/starship.toml"
             - "{{ ansible_facts.env.HOME }}/.config/wezterm"

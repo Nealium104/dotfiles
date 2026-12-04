@@ -28,6 +28,8 @@ rclone_version: v1.75.1
 
 gitmux_version: v0.11.5
 
+lazygit_version: 0.67.0
+
 # WSL only, and only when discord is installed on windows
 npiperelay_version: v0.1.0
 
@@ -37,9 +39,6 @@ binstall_version: v1.25.2
 dotfiles_dir: "{{ playbook_dir | dirname }}"
 
 is_wsl: "{{ 'microsoft' in ansible_facts.kernel | lower }}"
-
-# runs the scripts in autohotkey/ on the windows side (WSL only)
-autohotkey_exe: 'C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe'
 
 # where fnm keeps the default node; .bashrc puts the same directory on PATH
 node_bin: "{{ ansible_facts.env.HOME }}/.local/share/fnm/aliases/default/bin"
@@ -72,6 +71,9 @@ release_binaries:
     version: "{{ gitmux_version }}"
     url: "https://github.com/arl/gitmux/releases/download/{{ gitmux_version }}/gitmux_{{ gitmux_version }}_linux_amd64.tar.gz"
     version_flag: -V
+  - name: lazygit # terminal UI for git
+    version: "{{ lazygit_version }}"
+    url: "https://github.com/jesseduffield/lazygit/releases/download/v{{ lazygit_version }}/lazygit_{{ lazygit_version }}_linux_x86_64.tar.gz"
 
 core_packages:
   - build-essential
@@ -102,7 +104,6 @@ core_packages:
   - moreutils
   - mkcert
   - direnv # per-project environment variables, from a .envrc
-  - pinentry-curses # rbw asks for the vault password through it
   # for keepassxc-cli. keepassxc-minimal drops the browser integration and the
   # other extras in keepassxc-full, but ubuntu only split the package in 25.04;
   # 24.04 has just the one keepassxc
@@ -111,6 +112,7 @@ core_packages:
   - fish
   - gh
   - vagrant
+  - incus
   - fastfetch
   - php-cli
   # extensions composer wants for downloading and unpacking packages
@@ -178,7 +180,6 @@ cargo_packages:
   - { name: hyperfine, bin: hyperfine, version: 1.21.0 }
   - { name: xh, bin: xh, version: 0.26.2 }
   - { name: difftastic, bin: difft, version: 0.69.0 }
-  - { name: rbw, bin: rbw, version: 1.15.0 }
   - { name: watchexec-cli, bin: watchexec, version: 2.8.0 }
   - { name: sd, bin: sd, version: 1.0.0 }
   - { name: tokei, bin: tokei, version: 15.0.0 }
@@ -186,9 +187,9 @@ cargo_packages:
   - { name: pay-respects, bin: pay-respects, version: 0.9.0 } # `f` fixes the last command
   - { name: genact, bin: genact, version: 1.6.0 } # looks busy: fake compiles, downloads, deploys
 
-# cargo_packages for native linux only. WSL uses the windows zellij.exe, which
-# setup.yml installs from the release at this same zellij version and points
-# at zellij/ through a symlink at its default config dir
+# cargo_packages for native linux only. WSL installs the windows zellij.exe
+# with scoop (see scoop_packages below) and points it at zellij/ through a
+# symlink at its default config dir
 cargo_packages_native:
   - { name: zellij, bin: zellij, version: 0.46.0 }
 
@@ -201,6 +202,7 @@ uv_tools:
 
 # globally available node tools; language servers in nvim
 npm_packages:
+  - "@biomejs/biome"
   - "@prettier/plugin-php"
   - git-standup
   - obsidian-headless
@@ -224,7 +226,6 @@ bash_completions:
   - { name: delta, cmd: delta --generate-completion bash }
   - { name: xh, cmd: xh --generate complete-bash }
   - { name: yq, cmd: yq shell-completion bash }
-  - { name: rbw, cmd: rbw gen-completions bash }
   - { name: fnm, cmd: fnm completions --shell bash }
 
 # written to ~/.config/fish/completions/<name>.fish, where fish loads them
@@ -274,6 +275,7 @@ stow_packages:
   - fish # real ~/.config/fish dirs so fish_variables stays out of the repo
   - gh # only config.yml; .gitignored hosts.yml holds login token
   - git
+  - lazygit
   - nvim
   - starship
   - wezterm
