@@ -113,6 +113,7 @@ core_packages:
   - gh
   - vagrant
   - incus
+  - genisoimage # incus VMs use it to build the agent:config virtual ISO
   - fastfetch
   - php-cli
   # extensions composer wants for downloading and unpacking packages
