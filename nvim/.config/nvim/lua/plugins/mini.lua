@@ -41,6 +41,18 @@ return {
          })
          local statusline = require('mini.statusline')
 
+         -- Git branch, capped so long issue branches don't crowd the statusline.
+         local function section_git(trunc_width, max_len)
+            local git = statusline.section_git({ trunc_width = trunc_width })
+            if git == '' then return '' end
+            local icon, branch = git:match('^(%S+%s+)(.+)$')
+            if not branch then return git end
+            if vim.fn.strchars(branch) > max_len then
+               branch = vim.fn.strcharpart(branch, 0, max_len - 1) .. '…'
+            end
+            return icon .. branch
+         end
+
          -- Indentation the buffer uses: "␣3" (spaces) or "⇥4" (tabs, display width).
          local function section_indent()
             if vim.bo.expandtab then return '␣' .. vim.fn.shiftwidth() end
@@ -103,7 +115,7 @@ return {
             content = {
                active = function()
                   local mode, mode_hl = statusline.section_mode({ trunc_width = 120 })
-                  local git = statusline.section_git({ trunc_width = 40 })
+                  local git = section_git(40, 20)
                   local diff = statusline.section_diff({ trunc_width = 75 })
                   local diagnostics = statusline.section_diagnostics({ trunc_width = 75 })
                   local filename = statusline.section_filename({ trunc_width = 140 })
