@@ -213,7 +213,7 @@ session_serialization true
 serialize_pane_viewport true
 
 stacked_resize true
-stacked_pane_list false
+stacked_pane_list true
 
 ui {
   pane_frames {
@@ -242,3 +242,4 @@ pane_frame_style "full"
 attach_to_session true
 bars_hidden_on_start "none"
 session_indicator false
+stacked_pane_list_orientation "horizontal"
