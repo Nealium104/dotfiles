@@ -389,20 +389,37 @@
           loop_control:
             label: "{{ item.item.name }}"
 
-        - name: Install webi
-          when: not (ansible_facts.env.HOME ~ '/.local/bin/webi') is exists
-          block:
-            - name: Download webi installer
-              ansible.builtin.get_url:
-                url: https://webi.sh/webi
-                dest: "{{ tmp.path }}/webi-install.sh"
-                mode: '0755'
+        - name: Ensure fish completion directory exists
+          ansible.builtin.file:
+            path: "{{ ansible_facts.env.HOME }}/.config/fish/completions"
+            state: directory
+            mode: '0755'
 
-            # it also sets up ~/.config/envman, which .bashrc loads
-            - name: Run webi installer
-              ansible.builtin.command:
-                cmd: "sh {{ tmp.path }}/webi-install.sh"
-                creates: "{{ ansible_facts.env.HOME }}/.local/bin/webi"
+        - name: Generate fish completions
+          ansible.builtin.command: "{{ item.cmd }}"
+          environment:
+            PATH: "{{ ansible_facts.env.HOME }}/.cargo/bin:{{ ansible_facts.env.HOME }}/.local/bin:{{ ansible_facts.env.PATH }}"
+          loop: "{{ fish_completions }}"
+          loop_control:
+            label: "{{ item.name }}"
+          register: fish_completions_out
+          changed_when: false
+          check_mode: false
+
+        - name: Install fish completions
+          ansible.builtin.copy:
+            content: "{{ item.stdout }}\n"
+            dest: "{{ ansible_facts.env.HOME }}/.config/fish/completions/{{ item.item.name }}.fish"
+            mode: '0644'
+          loop: "{{ fish_completions_out.results }}"
+          loop_control:
+            label: "{{ item.item.name }}"
+
+        - name: Set fish as the default login shell
+          become: true
+          ansible.builtin.user:
+            name: "{{ lookup('env', 'USER') }}"
+            shell: /usr/bin/fish
 
         - name: Install composer
           become: true
@@ -788,6 +805,13 @@
             state: directory
             mode: '0755'
 
+        # same reason as btop: fish writes fish_variables into ~/.config/fish
+        - name: Ensure fish conf.d directory exists
+          ansible.builtin.file:
+            path: "{{ ansible_facts.env.HOME }}/.config/fish/conf.d"
+            state: directory
+            mode: '0755'
+
         # same reason as btop: gh keeps its login token in this directory
         - name: Ensure gh config directory exists
           ansible.builtin.file:
@@ -830,6 +854,8 @@
             - "{{ ansible_facts.env.HOME }}/.config/bottom"
             - "{{ ansible_facts.env.HOME }}/.config/btop/themes/catppuccin_macchiato.theme"
             - "{{ ansible_facts.env.HOME }}/.config/fastfetch"
+            - "{{ ansible_facts.env.HOME }}/.config/fish/config.fish"
+            - "{{ ansible_facts.env.HOME }}/.config/fish/conf.d/catppuccin.fish"
             - "{{ ansible_facts.env.HOME }}/.config/gh/config.yml"
             - "{{ ansible_facts.env.HOME }}/.config/git/ignore"
             - "{{ ansible_facts.env.HOME }}/.config/nvim"

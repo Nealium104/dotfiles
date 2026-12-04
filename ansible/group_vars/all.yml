@@ -108,6 +108,7 @@ core_packages:
   # 24.04 has just the one keepassxc
   - "{{ 'keepassxc' if ansible_facts.distribution_version is version('25.04', '<') else 'keepassxc-minimal' }}"
   # from the repos in apt_repos below
+  - fish
   - gh
   - vagrant
   - fastfetch
@@ -152,6 +153,11 @@ apt_repos:
     key_url: https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF911AB184317630C59970973E363C90F8F1B6217
     key_dest: /etc/apt/keyrings/git-core.asc
     repo: "https://ppa.launchpadcontent.net/git-core/ppa/ubuntu {{ ansible_facts.distribution_release }} main"
+  # fish 4.x (rust rewrite); ubuntu's distro package is still 3.x
+  - name: fish-shell
+    key_url: https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x88421E703EDC7AF54967DED473C9FCC9E2BB48DA
+    key_dest: /etc/apt/keyrings/fish-shell.asc
+    repo: "https://ppa.launchpadcontent.net/fish-shell/release-4/ubuntu {{ ansible_facts.distribution_release }} main"
 
 # installed with cargo-binstall: the project's release binary if possible
 # built from source where project doesn't have release binary
@@ -265,6 +271,7 @@ stow_packages:
   - bottom
   - btop # only the theme; btop rewrites btop.conf itself, so that isn't stowed
   - fastfetch
+  - fish # real ~/.config/fish dirs so fish_variables stays out of the repo
   - gh # only config.yml; .gitignored hosts.yml holds login token
   - git
   - nvim
