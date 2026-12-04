@@ -62,19 +62,21 @@ for package in $apt_packages; do
   row "$package" "$(apt_ver "$package")" latest
 done
 
-# nerd fonts live on the windows side under WSL
-choco=/mnt/c/ProgramData/chocolatey/bin/choco.exe
-if [ -x "$choco" ]; then
-  choco_installed=$(cd /mnt/c && "$choco" list --limit-output 2>/dev/null | tr -d '\r')
-  for font in $(sed -nE 's/^ *- *\{ *choco: *([^, ]+),.*/\1/p' "$vars"); do
-    row "$font" "$(awk -F'|' -v f="$font" 'tolower($1) == tolower(f) { print $2 }' <<<"$choco_installed")" latest
-  done
-fi
-
-# so does the windows zellij, at the same pin as the linux one
+# windows-side apps and nerd fonts live under scoop on WSL
 if [ -x /mnt/c/Windows/System32/cmd.exe ]; then
-  localappdata=$(cd /mnt/c && cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')
-  zellij_win="$(wslpath -u "$localappdata" 2>/dev/null)/Zellij/zellij.exe"
-  row "zellij (windows)" "$( [ -x "$zellij_win" ] && cd /mnt/c && ver "$zellij_win" --version)" \
-    "$(sed -nE 's/^ *- *\{ *name: *zellij,.*version: *([^ }]+).*/\1/p' "$vars")"
+  userprofile=$(cd /mnt/c && cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')
+  scoop_apps="$(wslpath -u "$userprofile" 2>/dev/null)/scoop/apps"
+  if [ -d "$scoop_apps" ]; then
+    scoop_ver() {
+      local manifest="$scoop_apps/${1,,}/current/manifest.json"
+      [ -r "$manifest" ] && jq -r '.version // empty' "$manifest" 2>/dev/null
+    }
+    scoop_pkgs=$(awk '/^scoop_packages:/ { on = 1; next } on && /^ *- / { print $2; next } on && /^ *#/ { next } on { exit }' "$vars")
+    for pkg in $scoop_pkgs; do
+      row "$pkg (windows)" "$(scoop_ver "$pkg")" latest
+    done
+    for font in $(sed -nE 's/^ *- *\{ *scoop: *\[([^]]+)\],.*/\1/p' "$vars" | tr ',' '\n' | tr -d ' '); do
+      row "$font" "$(scoop_ver "$font")" latest
+    done
+  fi
 fi

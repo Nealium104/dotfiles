@@ -221,15 +221,42 @@ bash_completions:
   - { name: rbw, cmd: rbw gen-completions bash }
   - { name: fnm, cmd: fnm completions --shell bash }
 
-# WSL installs with chocolatey on Windows side
-# native linux via github release
+# written to ~/.config/fish/completions/<name>.fish, where fish loads them
+# lazily on first use (cargo ships built-in with fish)
+fish_completions:
+  - { name: uv, cmd: uv generate-shell-completion fish }
+  - { name: uvx, cmd: uvx --generate-shell-completion fish }
+  - { name: starship, cmd: starship completions fish }
+  - { name: rustup, cmd: rustup completions fish }
+  - { name: rg, cmd: rg --generate complete-fish }
+  - { name: fd, cmd: fd --gen-completions fish }
+  - { name: bat, cmd: bat --completion fish }
+  - { name: delta, cmd: delta --generate-completion fish }
+  - { name: xh, cmd: xh --generate complete-fish }
+  - { name: yq, cmd: yq shell-completion fish }
+  - { name: fnm, cmd: fnm completions --shell fish }
+
+# Windows-side packages installed with scoop (WSL only, no UAC)
+scoop_buckets:
+  - extras
+  - nerd-fonts
+
+scoop_packages:
+  - git # required by scoop to add and update buckets
+  - zellij
+  - wezterm
+  - autohotkey
+  - win32yank # fast WSL clipboard for neovim
+
+# WSL installs with scoop (nerd-fonts bucket) on the Windows side;
+# native linux downloads the release zip from github
 nerd_fonts:
-  - { choco: nerd-fonts-Hasklig, release: Hasklig }
-  - { choco: nerd-fonts-CascadiaCode, release: CascadiaCode } # CaskaydiaCove
-  - { choco: nerd-fonts-RobotoMono, release: RobotoMono }
-  - { choco: nerd-fonts-JetBrainsMono, release: JetBrainsMono }
-  - { choco: nerd-fonts-ProggyClean, release: ProggyClean }
-  - { choco: nerd-fonts-Gohu, release: Gohu }
+  - { scoop: [Hasklig-NF], release: Hasklig }
+  - { scoop: [CascadiaCode-NF, CascadiaCode-NF-Mono], release: CascadiaCode } # CaskaydiaCove
+  - { scoop: [RobotoMono-NF, RobotoMono-NF-Mono], release: RobotoMono }
+  - { scoop: [JetBrainsMono-NF], release: JetBrainsMono }
+  - { scoop: [ProggyClean-NF], release: ProggyClean }
+  - { scoop: [Gohu-NF], release: Gohu }
 
 stow_packages:
   - bash

@@ -49,8 +49,9 @@ into place.
 
 ## On WSL
 
-Fonts, WezTerm and AutoHotkey are installed on the Windows side with
-Chocolatey, which raises UAC prompts. The scripts in `autohotkey/` are copied
+Fonts, WezTerm, AutoHotkey and Zellij are installed on the Windows side with
+Scoop (user-space, no UAC prompts; only the Zellij config symlink needs UAC
+once). The scripts in `autohotkey/` are copied
 to `Documents\AutoHotkey` and started at login. `/etc/wsl.conf` and the
 Windows `.wslconfig` are written too; changes to those need `wsl --shutdown`, and on a fresh distro the first
 run stops after writing them and asks for that.

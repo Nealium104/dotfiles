@@ -412,63 +412,111 @@
             mode: '0755'
             force: "{{ upgrade | bool }}"
 
-        - name: Install nerd fonts, wezterm and autohotkey with chocolatey, and zellij, on windows
+        - name: Install windows apps and nerd fonts with scoop
           when: is_wsl
           block:
-            # chocolatey isn't on WSL's copy of the windows PATH until WSL restarts.
-            # each elevated step raises a
-            # UAC prompt on the windows desktop and waits for it
-            - name: Install chocolatey
-              ansible.builtin.command:
-                argv:
-                  - powershell.exe
-                  - -NoProfile
-                  - -Command
-                  - >-
-                    $p = Start-Process powershell -Verb RunAs -Wait -PassThru
-                    -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
-                    '[Net.ServicePointManager]::SecurityProtocol = 3072;
-                    iex ((New-Object System.Net.WebClient).DownloadString(''https://community.chocolatey.org/install.ps1''))';
-                    exit $p.ExitCode
-                chdir: /mnt/c
-                creates: /mnt/c/ProgramData/chocolatey/bin/choco.exe
-
-            - name: List installed chocolatey packages
-              ansible.builtin.command:
-                cmd: /mnt/c/ProgramData/chocolatey/bin/choco.exe list --limit-output
-                chdir: /mnt/c
-              register: choco_installed
-              changed_when: false
-              check_mode: false
-
-            - name: Work out what chocolatey needs to install
+            # scoop installs in user space (%USERPROFILE%\scoop) with no UAC.
+            # called via its full shim path so it works before WSL restarts to
+            # pick up the updated windows PATH
+            - name: Note scoop paths on windows
               ansible.builtin.set_fact:
-                choco_wanted: >-
-                  {{ (nerd_fonts | map(attribute='choco') | list if upgrade | bool else
-                      nerd_fonts | map(attribute='choco') | map('lower')
-                      | reject('in', choco_installed.stdout_lines | map('split', '|') | map('first') | map('lower') | list)
-                      | list)
-                     + ([] if '/mnt/c/Program Files/WezTerm/wezterm.exe' is exists else ['wezterm'])
-                     + ([] if '/mnt/c/Program Files/AutoHotkey/v2/AutoHotkey64.exe' is exists else ['autohotkey']) }}
+                scoop_ps1: "{{ windows_profile_raw.stdout | trim }}\\scoop\\shims\\scoop.ps1"
+                autohotkey_exe: "{{ windows_profile_raw.stdout | trim }}\\scoop\\apps\\autohotkey\\current\\v2\\AutoHotkey64.exe"
 
-            # minimized: a click in the console window selects text, which
-            # pauses choco until a key is pressed there
-            - name: Install or upgrade windows packages
+            - name: Install scoop
               ansible.builtin.command:
                 argv:
                   - powershell.exe
                   - -NoProfile
                   - -Command
                   - >-
-                    $p = Start-Process C:\ProgramData\chocolatey\bin\choco.exe -Verb RunAs -Wait -PassThru
-                    -WindowStyle Minimized -ArgumentList '{{ 'upgrade' if upgrade | bool else 'install' }}
-                    {{ choco_wanted | join(' ') }} -y';
-                    exit $p.ExitCode
+                    Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force;
+                    Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
                 chdir: /mnt/c
-              register: choco_install
+                creates: "{{ windows_profile.stdout }}/scoop/shims/scoop.ps1"
+
+            # git lives in scoop's default main bucket and is required before
+            # scoop can add or update other buckets
+            - name: Install git for scoop
+              ansible.builtin.command:
+                argv:
+                  - powershell.exe
+                  - -NoProfile
+                  - -Command
+                  - "& '{{ scoop_ps1 }}' install git"
+                chdir: /mnt/c
+                creates: "{{ windows_profile.stdout }}/scoop/apps/git/current"
+
+            - name: Add scoop buckets
+              ansible.builtin.command:
+                argv:
+                  - powershell.exe
+                  - -NoProfile
+                  - -Command
+                  - "& '{{ scoop_ps1 }}' bucket add {{ item }}"
+                chdir: /mnt/c
+                creates: "{{ windows_profile.stdout }}/scoop/buckets/{{ item }}"
+              loop: "{{ scoop_buckets }}"
+
+            - name: Update scoop buckets
+              ansible.builtin.command:
+                argv:
+                  - powershell.exe
+                  - -NoProfile
+                  - -Command
+                  - "& '{{ scoop_ps1 }}' update"
+                chdir: /mnt/c
+              register: scoop_self_update
+              changed_when: "'Updated' in scoop_self_update.stdout"
+              when: upgrade | bool
+
+            - name: List installed scoop packages
+              ansible.builtin.find:
+                paths: "{{ windows_profile.stdout }}/scoop/apps"
+                file_type: directory
+                depth: 1
+              register: scoop_apps_dir
+              check_mode: false
+              when: (windows_profile.stdout ~ '/scoop/apps') is exists
+
+            - name: Work out what scoop needs to install
+              vars:
+                installed: "{{ scoop_apps_dir.files | default([]) | map(attribute='path') | map('basename') | map('lower') | list }}"
+                wanted_fonts: "{{ nerd_fonts | map(attribute='scoop') | flatten | list }}"
+                missing_apps: "{{ scoop_packages | reject('in', installed) | list }}"
+                missing_fonts: >-
+                  {{ wanted_fonts | zip(wanted_fonts | map('lower'))
+                     | rejectattr(1, 'in', installed)
+                     | map('first')
+                     | map('regex_replace', '^', 'nerd-fonts/') | list }}
+              ansible.builtin.set_fact:
+                scoop_missing: "{{ missing_apps + missing_fonts }}"
+                scoop_all_names: "{{ scoop_packages + wanted_fonts }}"
+
+            - name: Install missing scoop packages
+              ansible.builtin.command:
+                argv:
+                  - powershell.exe
+                  - -NoProfile
+                  - -Command
+                  - "& '{{ scoop_ps1 }}' install {{ scoop_missing | join(' ') }}"
+                chdir: /mnt/c
               changed_when: true
-              failed_when: choco_install.rc not in [0, 1641, 3010] # the last two mean "reboot needed"
-              when: choco_wanted | length > 0
+              when: scoop_missing | length > 0
+
+            # upgrading a running exe (e.g. zellij.exe) fails on windows because
+            # the exe is locked; quit it and rerun if that happens
+            - name: Upgrade scoop packages
+              ansible.builtin.command:
+                argv:
+                  - powershell.exe
+                  - -NoProfile
+                  - -Command
+                  - "& '{{ scoop_ps1 }}' update {{ scoop_all_names | join(' ') }}"
+                chdir: /mnt/c
+              register: scoop_upgrade
+              changed_when: "'Updating' in scoop_upgrade.stdout"
+              when: upgrade | bool
 
             # windows-side wezterm reads this, which loads the config from WSL.
             # no mode stanza; windows filesystem doesn't keep unix permissions
@@ -478,125 +526,6 @@
                 dest: "{{ windows_profile.stdout }}/.wezterm.lua"
                 backup: true
 
-            # official release zip rather than zellij.dev/launch.ps1, which
-            # runs whatever "latest" is from %TEMP% without checking it. the
-            # version comes from cargo_packages_native so it matches linux;
-            # bumping that pin replaces this one too. no admin, so no UAC.
-            # the release's sha256sum covers the exes inside the zip, so they're
-            # checked after unpacking and before they're copied into place
-            - name: Install zellij on windows
-              vars:
-                zellij_win_version: "{{ cargo_packages_native | selectattr('name', 'eq', 'zellij') | map(attribute='version') | first }}"
-                zellij_win_dir: "{{ windows_profile.stdout }}/AppData/Local/Zellij"
-                zellij_win_release: "https://github.com/zellij-org/zellij/releases/download/v{{ zellij_win_version }}/zellij-x86_64-pc-windows-msvc"
-              block:
-                - name: Check the installed windows zellij version
-                  ansible.builtin.command:
-                    argv: ["{{ zellij_win_dir }}/zellij.exe", --version]
-                    chdir: /mnt/c
-                  register: zellij_win_installed
-                  changed_when: false
-                  failed_when: false
-                  check_mode: false
-
-                # copying fails if zellij.exe is running on windows, since
-                # windows locks a running exe. quit it and rerun
-                - name: Download, verify and copy in the windows zellij
-                  when: zellij_win_version not in zellij_win_installed.stdout | default('')
-                  block:
-                    - name: Create a temporary directory for the zellij download
-                      ansible.builtin.tempfile:
-                        state: directory
-                        suffix: zellij
-                      register: zellij_tmp
-
-                    - name: Download the windows zellij release
-                      ansible.builtin.get_url:
-                        url: "{{ zellij_win_release }}.zip"
-                        dest: "{{ zellij_tmp.path }}/zellij.zip"
-                        mode: '0644'
-
-                    - name: Unpack the windows zellij release
-                      ansible.builtin.unarchive:
-                        src: "{{ zellij_tmp.path }}/zellij.zip"
-                        dest: "{{ zellij_tmp.path }}"
-                        remote_src: true
-
-                    - name: Fetch the windows zellij checksums
-                      ansible.builtin.uri:
-                        url: "{{ zellij_win_release }}.sha256sum"
-                        return_content: true
-                      register: zellij_sums
-
-                    # each line is "<sha256>  target/release/<name>.exe"
-                    - name: Hash the unpacked zellij exes
-                      ansible.builtin.stat:
-                        path: "{{ zellij_tmp.path }}/{{ item.split()[1] | basename }}"
-                        checksum_algorithm: sha256
-                      loop: "{{ zellij_sums.content.splitlines() | select }}"
-                      register: zellij_exes
-
-                    - name: Check the zellij exes against the release checksums
-                      ansible.builtin.assert:
-                        that:
-                          - item.stat.exists
-                          - item.stat.checksum == item.item.split()[0]
-                        fail_msg: "{{ item.item.split()[1] | basename }} doesn't match the release checksum"
-                        quiet: true
-                      loop: "{{ zellij_exes.results }}"
-                      loop_control:
-                        label: "{{ item.item.split()[1] | basename }}"
-
-                    - name: Ensure the windows zellij directory exists
-                      ansible.builtin.file:
-                        path: "{{ zellij_win_dir }}"
-                        state: directory
-                        mode: '0755'
-
-                    # /mnt/c is mounted with metadata (wsl.conf), so the zip's
-                    # 0644 sticks unless it's set here, and WSL then can't run
-                    # zellij.exe for the version check above.
-                    # no remote_src: that path renames its temp file into
-                    # place with the fd still open, and drvfs can't find the
-                    # file by path until it closes, so the chmod after fails
-                    # with ENOENT. the connection is local, so src is here anyway
-                    - name: Copy the zellij exes into place on windows
-                      ansible.builtin.copy:
-                        src: "{{ item.stat.path }}"
-                        dest: "{{ zellij_win_dir }}/"
-                        mode: '0755'
-                      loop: "{{ zellij_exes.results }}"
-                      loop_control:
-                        label: "{{ item.stat.path | basename }}"
-
-                  always:
-                    - name: Remove the zellij download
-                      ansible.builtin.file:
-                        path: "{{ zellij_tmp.path }}"
-                        state: absent
-                      when: zellij_tmp.path is defined
-
-                # edits the registry value directly: [Environment]'s Path
-                # round trip would flatten %VAR% entries already in it. new
-                # windows terminals see it after explorer restarts or a sign-out
-                - name: Put the windows zellij on the windows user PATH
-                  ansible.builtin.command:
-                    argv:
-                      - powershell.exe
-                      - -NoProfile
-                      - -Command
-                      - >-
-                        $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames');
-                        $entries = $path -split ';';
-                        if ($entries -notcontains '%LOCALAPPDATA%\Zellij' -and $entries -notcontains "$env:LOCALAPPDATA\Zellij") {
-                        Set-ItemProperty HKCU:\Environment Path ((($entries -ne '') + '%LOCALAPPDATA%\Zellij') -join ';') -Type ExpandString;
-                        'changed' }
-                    chdir: /mnt/c
-                    # pass the $vars through to powershell untouched
-                    expand_argument_vars: false
-                  register: zellij_path
-                  changed_when: "'changed' in zellij_path.stdout"
-
             # windows-native zellij reads its config straight from WSL, the way
             # the wezterm loader does. its default config dir is a symlink to
             # zellij/, as zellij's server looks for layouts there and ignores
@@ -605,7 +534,7 @@
             # kept as config.pre-link-<time>, and put back if linking fails
             # SHELL=wsl.exe makes new zellij panes open WSL
             - name: Point windows zellij at the config in WSL
-              when: (windows_profile.stdout ~ '/AppData/Local/Zellij/zellij.exe') is exists
+              when: (windows_profile.stdout ~ '/scoop/shims/zellij.exe') is exists
               block:
                 - name: Find the windows path to the zellij config dir
                   ansible.builtin.command:
@@ -659,8 +588,11 @@
                   register: zellij_link
                   changed_when: "'changed' in zellij_link.stdout"
 
-                # how the config used to be found; either one would override the link
-                - name: Set SHELL and unset the old zellij config variables for the windows user
+                # how the config used to be found; either one would override the link.
+                # WSLENV forwards zellij's session vars bidirectionally (no /u or /w)
+                # so WSL panes see them and `zellij.exe action ...` called from WSL
+                # (e.g. smart-splits.nvim) knows which session/pane to target
+                - name: Set SHELL, WSLENV and unset old zellij variables for the windows user
                   ansible.builtin.command:
                     argv:
                       - powershell.exe
@@ -672,10 +604,26 @@
                         foreach ($name in 'ZELLIJ_CONFIG_DIR', 'ZELLIJ_CONFIG_FILE') {
                         if ($null -ne [Environment]::GetEnvironmentVariable($name, 'User')) {
                         [Environment]::SetEnvironmentVariable($name, $null, 'User'); 'changed' } }
+                        $cur = [Environment]::GetEnvironmentVariable('WSLENV', 'User');
+                        $entries = @($cur -split ':' | Where-Object { $_ -ne '' -and $_ -notmatch '^ZELLIJ(_SESSION_NAME|_PANE_ID)?/u$' });
+                        $orig = $cur -split ':' | Where-Object { $_ -ne '' };
+                        foreach ($v in 'ZELLIJ', 'ZELLIJ_SESSION_NAME', 'ZELLIJ_PANE_ID') {
+                        if ($entries -notcontains $v) { $entries += $v } }
+                        if (($entries -join ':') -ne ($orig -join ':')) {
+                        [Environment]::SetEnvironmentVariable('WSLENV', ($entries -join ':'), 'User'); 'changed' }
                     chdir: /mnt/c
                     expand_argument_vars: false
                   register: zellij_env
                   changed_when: "'changed' in zellij_env.stdout"
+
+                # lets WSL tools (e.g. smart-splits.nvim) invoke `zellij action ...`
+                # points at apps/zellij/current directly to skip scoop's shim wrapper
+                - name: Link windows zellij.exe as ~/.local/bin/zellij
+                  ansible.builtin.file:
+                    src: "{{ windows_profile.stdout }}/scoop/apps/zellij/current/zellij.exe"
+                    dest: "{{ ansible_facts.env.HOME }}/.local/bin/zellij"
+                    state: link
+                    force: true
 
             # asked of windows rather than built from the profile path:
             # Documents may be redirected into OneDrive
@@ -713,7 +661,8 @@
               notify: Restart the autohotkey scripts
 
             # runs AutoHotkey64.exe directly, so the launcher doesn't ask
-            # whether a script is v1 or v2
+            # whether a script is v1 or v2. updates an existing shortcut if its
+            # target changed (e.g. moving from chocolatey to scoop)
             - name: Start the autohotkey scripts at login
               ansible.builtin.command:
                 argv:
@@ -721,13 +670,22 @@
                   - -NoProfile
                   - -Command
                   - >-
-                    $s = (New-Object -ComObject WScript.Shell).CreateShortcut('{{ startup_win }}\{{ item | basename | splitext | first }}.lnk');
-                    $s.TargetPath = '{{ autohotkey_exe }}';
-                    $s.Arguments = '"{{ ahk_dir_win }}\{{ item | basename }}"';
-                    $s.WorkingDirectory = '{{ ahk_dir_win }}';
-                    $s.Save()
+                    $lnk = '{{ startup_win }}\{{ item | basename | splitext | first }}.lnk';
+                    $target = '{{ autohotkey_exe }}';
+                    $args_str = '"{{ ahk_dir_win }}\{{ item | basename }}"';
+                    $wd = '{{ ahk_dir_win }}';
+                    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk);
+                    if ((Test-Path -LiteralPath $lnk) -and $s.TargetPath -eq $target
+                    -and $s.Arguments -eq $args_str -and $s.WorkingDirectory -eq $wd) { exit 0 };
+                    $s.TargetPath = $target;
+                    $s.Arguments = $args_str;
+                    $s.WorkingDirectory = $wd;
+                    $s.Save();
+                    'changed'
                 chdir: /mnt/c
-                creates: "{{ windows_folders_wsl.results[1].stdout }}/{{ item | basename | splitext | first }}.lnk"
+                expand_argument_vars: false
+              register: ahk_shortcut
+              changed_when: "'changed' in ahk_shortcut.stdout"
               loop: "{{ query('fileglob', dotfiles_dir ~ '/autohotkey/*.ahk') }}"
               loop_control:
                 label: "{{ item | basename }}"

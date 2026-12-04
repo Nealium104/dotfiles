@@ -160,3 +160,32 @@
         - /home/linuxbrew
         - "{{ home }}/.cache/Homebrew"
       when: brew_packages.matched == 0
+
+    # zellij on windows is installed with scoop now; remove the old manual
+    # copy in %LOCALAPPDATA%\Zellij once scoop's shim exists
+    - name: Clean up old windows zellij install
+      when: is_wsl
+      block:
+        - name: Find the windows user profile
+          ansible.builtin.command:
+            argv: [powershell.exe, -NoProfile, -Command, "$env:USERPROFILE"]
+            chdir: /mnt/c
+          register: windows_profile_raw
+          changed_when: false
+          check_mode: false
+
+        - name: Convert the windows user profile to a WSL path
+          ansible.builtin.command:
+            argv: [wslpath, -u, "{{ windows_profile_raw.stdout | trim }}"]
+          register: windows_profile
+          changed_when: false
+          check_mode: false
+
+        # only the exes, not the directory itself: windows zellij keeps its
+        # runtime cache in %LOCALAPPDATA%\Zellij\cache
+        - name: Remove old manual windows zellij binaries
+          ansible.builtin.file:
+            path: "{{ windows_profile.stdout }}/AppData/Local/Zellij/{{ item }}"
+            state: absent
+          loop: [zellij.exe, zellij-terminal.exe]
+          when: (windows_profile.stdout ~ '/scoop/shims/zellij.exe') is exists
