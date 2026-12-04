@@ -22,7 +22,7 @@ return {
          },
       },
       signature = { enabled = true },
-      -- Avoid a separate native binary or compiler dependency.
-      fuzzy = { implementation = "lua" },
+      -- Uses the prebuilt Rust matcher for the pinned 1.* release (typo resistance + frecency).
+      fuzzy = { implementation = "prefer_rust_with_warning" },
    },
 }

@@ -10,11 +10,11 @@ return {
       { "<leader>oq", "<cmd>Obsidian quick_switch<cr>", desc = "Quick switch" },
       { "<leader>os", "<cmd>Obsidian search<cr>", desc = "Search vault" },
    },
-   dependencies = { "nvim-telescope/telescope.nvim", "nvim-treesitter/nvim-treesitter" },
+   dependencies = { "folke/snacks.nvim", "nvim-treesitter/nvim-treesitter" },
    opts = {
       legacy_commands = false,
       workspaces = { { name = "The Brain", path = "~/obsidian/" } },
-      notes_subdir = "1. Inbox",
+      notes_subdir = "Inbox",
       new_notes_location = "notes_subdir",
       templates = { folder = "Templates", date_format = "YYYY-MM-DD", time_format = "HH:mm" },
       daily_notes = {
@@ -27,7 +27,7 @@ return {
       -- ui = { enable = false },
       ui = { enable = true },
       checkbox = { order = { " ", "x", ">", "~", "!" } },
-      picker = { name = "telescope.nvim", note_mappings = { new = "<C-x>" } },
+      picker = { name = "snacks.pick", note_mappings = { new = "<C-x>" } },
       callbacks = {
          enter_note = function()
             local function map(lhs, command, desc)

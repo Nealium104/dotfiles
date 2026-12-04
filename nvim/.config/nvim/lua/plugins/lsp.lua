@@ -56,14 +56,14 @@ return {
          },
       })
       local ts_hints = {
-         includeInlayParameterNameHints = "literals",
-         includeInlayFunctionParameterTypeHints = true,
-         includeInlayVariableTypeHints = true,
-         includeInlayPropertyDeclarationTypeHints = true,
-         includeInlayFunctionLikeReturnTypeHints = true,
-         includeInlayEnumMemberValueHints = true,
+         parameterNames = { enabled = "literals" },
+         parameterTypes = { enabled = true },
+         variableTypes = { enabled = true },
+         propertyDeclarationTypes = { enabled = true },
+         functionLikeReturnTypes = { enabled = true },
+         enumMemberValues = { enabled = true },
       }
-      vim.lsp.config("ts_ls", {
+      vim.lsp.config("vtsls", {
          settings = {
             typescript = { inlayHints = ts_hints },
             javascript = { inlayHints = ts_hints },
@@ -125,7 +125,7 @@ return {
             map("<leader>rn", vim.lsp.buf.rename, "Rename symbol")
             map("<leader>ca", vim.lsp.buf.code_action, "Code action")
             map("<leader>cs", vim.lsp.buf.document_symbol, "Document symbols")
-            map("<leader>cS", function() require("telescope.builtin").lsp_dynamic_workspace_symbols() end, "Workspace symbols")
+            map("<leader>cS", function() Snacks.picker.lsp_workspace_symbols() end, "Workspace symbols")
 
             -- Show inlay hints when supported (toggle: <leader>ui).
             local client = vim.lsp.get_client_by_id(args.data.client_id)

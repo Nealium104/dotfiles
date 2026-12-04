@@ -31,6 +31,11 @@ return {
    lazy = false,
    keys = {
       {
+         "<leader>gl",
+         function() Snacks.lazygit() end,
+         desc = "Lazygit",
+      },
+      {
          "<leader>go",
          function() Snacks.gitbrowse() end,
          mode = { "n", "v" },
@@ -45,6 +50,37 @@ return {
          "<leader>un",
          function() Snacks.notifier.hide() end,
          desc = "Dismiss notifications",
+      },
+      -- (f)ind
+      { "<space>fh", function() Snacks.picker.help() end, desc = "Find help" },
+      { "<space>ff", function() Snacks.picker.files() end, desc = "Find files" },
+      { "<space>fg", function() Snacks.picker.grep() end, desc = "Find by grep" },
+      { "<space>fb", function() Snacks.picker.buffers() end, desc = "Find buffers" },
+      { "<space>fr", function() Snacks.picker.recent() end, desc = "Find recent files" },
+      { "<space>fR", function() Snacks.picker.resume() end, desc = "Resume finder" },
+      {
+         "<space>fo",
+         function() Snacks.picker.files({ cwd = vim.fn.expand("~/obsidian") }) end,
+         desc = "Find Obsidian notes",
+      },
+      { "<space>fk", function() Snacks.picker.keymaps() end, desc = "Find keymaps" },
+      {
+         "<space>fw",
+         function() Snacks.picker.grep_word() end,
+         mode = { "n", "x" },
+         desc = "Find word under cursor",
+      },
+      -- (e)dit
+      {
+         "<space>en",
+         function() Snacks.picker.files({ cwd = vim.fn.stdpath("config") }) end,
+         desc = "Edit Neovim config",
+      },
+      { "<space>eh", "<cmd>edit ~/.bash_history<cr>", desc = "Edit bash history file" },
+      {
+         "<space>ed",
+         function() Snacks.picker.files({ cwd = vim.fn.expand("~/dotfiles") }) end,
+         desc = "Edit dotfiles",
       },
    },
    init = function()
@@ -217,6 +253,16 @@ return {
       bigfile = { enabled = true },
       -- Floating prompt for vim.ui.input (e.g. LSP rename)
       input = { enabled = true },
+      -- Fuzzy finder and vim.ui.select replacement (replaces telescope.nvim)
+      picker = {
+         enabled = true,
+         sources = {
+            files = {
+               hidden = true,
+               exclude = { ".git" },
+            },
+         },
+      },
       notifier = {
          enabled = true,
          top_down = false,

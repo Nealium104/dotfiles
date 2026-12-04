@@ -40,10 +40,11 @@ return {
    css = {
       filetypes = { "css" },
       servers = { "cssls" },
+      system = { "biome" },
       parsers = { "css" },
-      formatters = { "prettier" },
+      formatters = { "biome" },
       indent = 2,
-      needs = { "prettier (npm)" },
+      needs = { "biome (npm)" },
    },
    docker = {
       filetypes = { "dockerfile" },
@@ -72,19 +73,22 @@ return {
    },
    javascript = {
       filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact" },
-      servers = { "ts_ls" },
+      servers = { "vtsls" },
+      system = { "biome" }, -- lint diagnostics and quick fixes
       mason = { "js-debug-adapter" }, -- nvim-dap (plugins/dap.lua)
       parsers = { "javascript", "typescript", "tsx", "jsdoc" },
-      formatters = { "prettier" },
+      formatters = { "biome" },
       indent = 2,
-      needs = { "node (fnm)", "prettier (npm)" },
+      needs = { "node (fnm)", "biome (npm)" },
    },
    json = {
       filetypes = { "json" },
       servers = { "jsonls" },
+      system = { "biome" },
       parsers = { "json" },
-      formatters = { "prettier" },
-      needs = { "prettier (npm)" },
+      formatters = { "biome" },
+      indent = 2,
+      needs = { "biome (npm)" },
    },
    lua = {
       filetypes = { "lua" },
@@ -126,9 +130,10 @@ return {
    },
    sql = {
       filetypes = { "sql" },
-      servers = { "sqlls" },
+      servers = { "sqls" },
       parsers = { "sql" },
       indent = 2,
+      needs = { "go (release)" }, -- mason builds sqls with it
    },
    vim = { parsers = { "vim", "vimdoc", "query" } }, -- help pages, treesitter queries
    xml = { parsers = { "xml" } },

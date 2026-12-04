@@ -14,8 +14,35 @@ vim.filetype.add({
 -- clipboard
 -- Keep deletes/changes in local registers; only ordinary yanks update the OS clipboard.
 vim.opt.clipboard = ""
--- Access Windows directly under WSL, including when running inside tmux.
-if vim.fn.has('wsl') == 1 and vim.fn.executable('powershell.exe') == 1 then
+-- Clipboard backend priority:
+--   1. Over SSH: OSC 52 so yanks reach the local machine with no remote binary.
+--   2. Local WSL: win32yank.exe (~5ms), falling back to powershell.exe.
+--   3. Native Linux: xclip.
+if vim.env.SSH_TTY then
+   local osc52 = require("vim.ui.clipboard.osc52")
+   -- Return the unnamed register on paste so terminals that block OSC 52 reads don't hang.
+   local function paste_local()
+      return { vim.fn.split(vim.fn.getreg(""), "\n"), vim.fn.getregtype("") }
+   end
+   vim.g.clipboard = {
+      name = "OSC 52",
+      copy = { ["+"] = osc52.copy("+"), ["*"] = osc52.copy("*") },
+      paste = { ["+"] = paste_local, ["*"] = paste_local },
+   }
+elseif vim.fn.has("wsl") == 1 and vim.fn.executable("win32yank.exe") == 1 then
+   vim.g.clipboard = {
+      name = "win32yank (WSL)",
+      copy = {
+         ["+"] = { "win32yank.exe", "-i", "--crlf" },
+         ["*"] = { "win32yank.exe", "-i", "--crlf" },
+      },
+      paste = {
+         ["+"] = { "win32yank.exe", "-o", "--lf" },
+         ["*"] = { "win32yank.exe", "-o", "--lf" },
+      },
+      cache_enabled = 0,
+   }
+elseif vim.fn.has("wsl") == 1 and vim.fn.executable("powershell.exe") == 1 then
    local powershell = { 'powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-Command' }
    local copy = vim.list_extend(vim.deepcopy(powershell), {
       '[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); Set-Clipboard -Value ([Console]::In.ReadToEnd())',
@@ -69,7 +96,7 @@ vim.api.nvim_create_autocmd({ "VimEnter", "FocusGained" }, {
    group = vim.api.nvim_create_augroup("paste-system-clipboard", { clear = true }),
    callback = function()
       local paste = vim.g.clipboard and vim.g.clipboard.paste["+"]
-      if not paste then
+      if not paste or type(paste) == "function" then
          return
       end
       if type(paste) == "string" then
