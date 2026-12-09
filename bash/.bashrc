@@ -130,9 +130,5 @@ command -v pay-respects >/dev/null && eval "$(pay-respects bash)"
 # after everything that touches the prompt
 command -v direnv >/dev/null && eval "$(direnv hook bash)"
 
-# opencode
-export PATH=/home/neal/.opencode/bin:$PATH
-
-
-# Added by Antigravity CLI installer
-export PATH="/home/neal/.local/bin:$PATH"
+export PATH=$HOME/.opencode/bin:$PATH
+export PATH="$HOME/.local/bin:$PATH"
