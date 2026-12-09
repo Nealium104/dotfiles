@@ -179,15 +179,162 @@ plugins {
     plugin-manager location="zellij:plugin-manager"
     prompt location="zellij:prompt"
     session-manager location="zellij:session-manager"
-    status-bar location="zellij:bars" {
-        role "status-bar"
-    }
     strider location="zellij:strider"
-    tab-bar location="zellij:bars" {
-        role "tab-bar"
-    }
     welcome-screen location="zellij:session-manager" {
         welcome_screen true
+    }
+
+    // Top bar (overrides built-in tab-bar alias so built-in layouts, new tabs,
+    // and swap layouts all use zjstatus): Catppuccin Macchiato rounded pills.
+    tab-bar location="https://github.com/dj95/zjstatus/releases/latest/download/zjstatus.wasm" {
+        // Catppuccin Macchiato palette
+        color_rosewater "#f4dbd6"
+        color_flamingo  "#f0c6c6"
+        color_pink      "#f5bde6"
+        color_mauve     "#c6a0f6"
+        color_red       "#ed8796"
+        color_maroon    "#ee99a0"
+        color_peach     "#f5a97f"
+        color_yellow    "#eed49f"
+        color_green     "#a6da95"
+        color_teal      "#8bd5ca"
+        color_sky       "#91d7e3"
+        color_sapphire  "#7dc4e4"
+        color_blue      "#8aadf4"
+        color_lavender  "#b7bdf8"
+        color_text      "#cad3f5"
+        color_subtext1  "#b8c0e0"
+        color_subtext0  "#a5adcb"
+        color_overlay2  "#939ab7"
+        color_overlay1  "#8087a2"
+        color_overlay0  "#6e738d"
+        color_surface2  "#5b6078"
+        color_surface1  "#494d64"
+        color_surface0  "#363a4f"
+        color_base      "#24273a"
+        color_mantle    "#1e2030"
+        color_crust     "#181926"
+
+        format_left   " {mode}#[fg=$text,bg=$surface0] {session} #[fg=$surface0] {tabs}"
+        format_center ""
+        format_right  "{swap_layout} "
+        format_space  ""
+
+        format_hide_on_overlength "true"
+        format_precedence         "lrc"
+
+        border_enabled             "false"
+        hide_frame_for_single_pane "false"
+
+        // Left cap of the session pill: calm blue when locked, green when unlocked
+        // (matching tmux's prefix colour), distinct Catppuccin accents per sub-mode.
+        mode_locked         "#[fg=$blue]#[fg=$crust,bg=$blue,bold]󰌾 "
+        mode_normal         "#[fg=$green]#[fg=$crust,bg=$green,bold]󰌿 NORMAL "
+        mode_pane           "#[fg=$teal]#[fg=$crust,bg=$teal,bold]󰕰 PANE "
+        mode_tab            "#[fg=$mauve]#[fg=$crust,bg=$mauve,bold]󰓩 TAB "
+        mode_resize         "#[fg=$peach]#[fg=$crust,bg=$peach,bold]󰩨 RESIZE "
+        mode_move           "#[fg=$flamingo]#[fg=$crust,bg=$flamingo,bold]󰆾 MOVE "
+        mode_scroll         "#[fg=$yellow]#[fg=$crust,bg=$yellow,bold]󰹹 SCROLL "
+        mode_enter_search   "#[fg=$sky]#[fg=$crust,bg=$sky,bold] SEARCH "
+        mode_search         "#[fg=$sky]#[fg=$crust,bg=$sky,bold] SEARCH "
+        mode_session        "#[fg=$pink]#[fg=$crust,bg=$pink,bold]󱂬 SESSION "
+        mode_rename_tab     "#[fg=$mauve]#[fg=$crust,bg=$mauve,bold]󰑕 RENAME TAB "
+        mode_rename_pane    "#[fg=$teal]#[fg=$crust,bg=$teal,bold]󰑕 RENAME PANE "
+        mode_rename_session "#[fg=$pink]#[fg=$crust,bg=$pink,bold]󰑕 RENAME SESSION "
+        mode_prompt         "#[fg=$lavender]#[fg=$crust,bg=$lavender,bold]❯ PROMPT "
+        mode_tmux           "#[fg=$green]#[fg=$crust,bg=$green,bold] TMUX "
+        mode_default_to_mode "locked"
+
+        // Numbered rounded tab pills with sync, fullscreen, and floating indicators.
+        tab_normal              "#[fg=$overlay2]#[fg=$crust,bg=$overlay2,bold]{index} #[fg=$text,bg=$surface0] {name}{floating_indicator}#[fg=$surface0]"
+        tab_normal_fullscreen   "#[fg=$overlay2]#[fg=$crust,bg=$overlay2,bold]{index} #[fg=$text,bg=$surface0] {name}{fullscreen_indicator}{floating_indicator}#[fg=$surface0]"
+        tab_normal_sync         "#[fg=$overlay2]#[fg=$crust,bg=$overlay2,bold]{index} #[fg=$text,bg=$surface0] {name}{sync_indicator}{floating_indicator}#[fg=$surface0]"
+        tab_active              "#[fg=$mauve]#[fg=$crust,bg=$mauve,bold]{index} #[fg=$text,bg=$surface1,bold] {name}{floating_indicator}#[fg=$surface1]"
+        tab_active_fullscreen   "#[fg=$mauve]#[fg=$crust,bg=$mauve,bold]{index} #[fg=$text,bg=$surface1,bold] {name}{fullscreen_indicator}{floating_indicator}#[fg=$surface1]"
+        tab_active_sync         "#[fg=$mauve]#[fg=$crust,bg=$mauve,bold]{index} #[fg=$text,bg=$surface1,bold] {name}{sync_indicator}{floating_indicator}#[fg=$surface1]"
+        tab_rename              "#[fg=$yellow]#[fg=$crust,bg=$yellow,bold]{index} #[fg=$text,bg=$surface1,bold] {name}#[fg=$surface1]"
+
+        tab_sync_indicator       " 󰓦"
+        tab_fullscreen_indicator " 󰊓"
+        tab_floating_indicator   " 󰖲"
+        tab_separator            " "
+        tab_display_count        "9"
+        tab_truncate_start_format "#[fg=$overlay1]  +{count} "
+        tab_truncate_end_format   "#[fg=$overlay1] +{count}  "
+
+        swap_layout_format        "#[fg=$sapphire]#[fg=$crust,bg=$sapphire]󰕮 #[fg=$text,bg=$surface0] {name}#[fg=$surface0]"
+        swap_layout_hide_if_empty "true"
+    }
+
+    // Bottom bar (overrides built-in status-bar alias): keybinding hints when
+    // unlocked, notifications, and host pill.
+    status-bar location="https://github.com/dj95/zjstatus/releases/latest/download/zjstatus.wasm" {
+        color_rosewater "#f4dbd6"
+        color_flamingo  "#f0c6c6"
+        color_pink      "#f5bde6"
+        color_mauve     "#c6a0f6"
+        color_red       "#ed8796"
+        color_maroon    "#ee99a0"
+        color_peach     "#f5a97f"
+        color_yellow    "#eed49f"
+        color_green     "#a6da95"
+        color_teal      "#8bd5ca"
+        color_sky       "#91d7e3"
+        color_sapphire  "#7dc4e4"
+        color_blue      "#8aadf4"
+        color_lavender  "#b7bdf8"
+        color_text      "#cad3f5"
+        color_subtext1  "#b8c0e0"
+        color_subtext0  "#a5adcb"
+        color_overlay2  "#939ab7"
+        color_overlay1  "#8087a2"
+        color_overlay0  "#6e738d"
+        color_surface2  "#5b6078"
+        color_surface1  "#494d64"
+        color_surface0  "#363a4f"
+        color_base      "#24273a"
+        color_mantle    "#1e2030"
+        color_crust     "#181926"
+
+        format_left   " {mode}"
+        format_center ""
+        format_right  "{notifications}{command_host} "
+        format_space  ""
+
+        format_hide_on_overlength "true"
+        format_precedence         "lrc"
+
+        border_enabled             "false"
+        hide_frame_for_single_pane "false"
+
+        // Mode pill + inline keybinding hints matching keybinds/custom.kdl.
+        mode_locked         "#[fg=$surface1]#[fg=$subtext0,bg=$surface1]󰌾 #[fg=$subtext1,bg=$surface0,bold] Ctrl+g#[fg=$subtext0,bg=$surface0] unlock#[fg=$overlay0,bg=$surface0] · #[fg=$subtext1,bg=$surface0,bold]Alt+1-9#[fg=$subtext0,bg=$surface0] tabs#[fg=$overlay0,bg=$surface0] · #[fg=$subtext1,bg=$surface0,bold]Alt+Shift+o#[fg=$subtext0,bg=$surface0] ops#[fg=$surface0]"
+        mode_normal         "#[fg=$green]#[fg=$crust,bg=$green,bold]󰌿 NORMAL #[fg=$green,bg=$surface0,bold] p#[fg=$text,bg=$surface0] pane#[fg=$overlay0,bg=$surface0] · #[fg=$green,bg=$surface0,bold]t#[fg=$text,bg=$surface0] tab#[fg=$overlay0,bg=$surface0] · #[fg=$green,bg=$surface0,bold]r#[fg=$text,bg=$surface0] resize#[fg=$overlay0,bg=$surface0] · #[fg=$green,bg=$surface0,bold]m#[fg=$text,bg=$surface0] move#[fg=$overlay0,bg=$surface0] · #[fg=$green,bg=$surface0,bold]s#[fg=$text,bg=$surface0] scroll#[fg=$overlay0,bg=$surface0] · #[fg=$green,bg=$surface0,bold]o#[fg=$text,bg=$surface0] session#[fg=$overlay0,bg=$surface0] · #[fg=$green,bg=$surface0,bold]^q#[fg=$text,bg=$surface0] quit#[fg=$overlay0,bg=$surface0] · #[fg=$green,bg=$surface0,bold]Esc#[fg=$text,bg=$surface0] lock#[fg=$surface0]"
+        mode_pane           "#[fg=$teal]#[fg=$crust,bg=$teal,bold]󰕰 PANE #[fg=$teal,bg=$surface0,bold] hjkl#[fg=$text,bg=$surface0] focus#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]n#[fg=$text,bg=$surface0] new#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]r#[fg=$text,bg=$surface0] right#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]d#[fg=$text,bg=$surface0] down#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]s#[fg=$text,bg=$surface0] stack#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]a#[fg=$text,bg=$surface0] float#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]x#[fg=$text,bg=$surface0] close#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]f#[fg=$text,bg=$surface0] full#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]c#[fg=$text,bg=$surface0] rename#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]z#[fg=$text,bg=$surface0] frames#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]w#[fg=$text,bg=$surface0] floats#[fg=$surface0]"
+        mode_tab            "#[fg=$mauve]#[fg=$crust,bg=$mauve,bold]󰓩 TAB #[fg=$mauve,bg=$surface0,bold] hjkl#[fg=$text,bg=$surface0] switch#[fg=$overlay0,bg=$surface0] · #[fg=$mauve,bg=$surface0,bold]1-9#[fg=$text,bg=$surface0] go#[fg=$overlay0,bg=$surface0] · #[fg=$mauve,bg=$surface0,bold]n#[fg=$text,bg=$surface0] new#[fg=$overlay0,bg=$surface0] · #[fg=$mauve,bg=$surface0,bold]x#[fg=$text,bg=$surface0] close#[fg=$overlay0,bg=$surface0] · #[fg=$mauve,bg=$surface0,bold]r#[fg=$text,bg=$surface0] rename#[fg=$overlay0,bg=$surface0] · #[fg=$mauve,bg=$surface0,bold]s#[fg=$text,bg=$surface0] sync#[fg=$overlay0,bg=$surface0] · #[fg=$mauve,bg=$surface0,bold]b#[fg=$text,bg=$surface0] break#[fg=$overlay0,bg=$surface0] · #[fg=$mauve,bg=$surface0,bold]Space#[fg=$text,bg=$surface0] swap#[fg=$overlay0,bg=$surface0] · #[fg=$mauve,bg=$surface0,bold]Tab#[fg=$text,bg=$surface0] toggle#[fg=$surface0]"
+        mode_resize         "#[fg=$peach]#[fg=$crust,bg=$peach,bold]󰩨 RESIZE #[fg=$peach,bg=$surface0,bold] hjkl#[fg=$text,bg=$surface0] grow#[fg=$overlay0,bg=$surface0] · #[fg=$peach,bg=$surface0,bold]HJKL#[fg=$text,bg=$surface0] shrink#[fg=$overlay0,bg=$surface0] · #[fg=$peach,bg=$surface0,bold]+/-#[fg=$text,bg=$surface0] both#[fg=$overlay0,bg=$surface0] · #[fg=$peach,bg=$surface0,bold]Esc#[fg=$text,bg=$surface0] lock#[fg=$surface0]"
+        mode_move           "#[fg=$flamingo]#[fg=$crust,bg=$flamingo,bold]󰆾 MOVE #[fg=$flamingo,bg=$surface0,bold] hjkl#[fg=$text,bg=$surface0] move#[fg=$overlay0,bg=$surface0] · #[fg=$flamingo,bg=$surface0,bold]Tab/n#[fg=$text,bg=$surface0] next#[fg=$overlay0,bg=$surface0] · #[fg=$flamingo,bg=$surface0,bold]p#[fg=$text,bg=$surface0] prev#[fg=$overlay0,bg=$surface0] · #[fg=$flamingo,bg=$surface0,bold]Esc#[fg=$text,bg=$surface0] lock#[fg=$surface0]"
+        mode_scroll         "#[fg=$yellow]#[fg=$crust,bg=$yellow,bold]󰹹 SCROLL #[fg=$yellow,bg=$surface0,bold] jk#[fg=$text,bg=$surface0] line#[fg=$overlay0,bg=$surface0] · #[fg=$yellow,bg=$surface0,bold]u/d#[fg=$text,bg=$surface0] half#[fg=$overlay0,bg=$surface0] · #[fg=$yellow,bg=$surface0,bold]^b/^f#[fg=$text,bg=$surface0] page#[fg=$overlay0,bg=$surface0] · #[fg=$yellow,bg=$surface0,bold]f#[fg=$text,bg=$surface0] search#[fg=$overlay0,bg=$surface0] · #[fg=$yellow,bg=$surface0,bold]e#[fg=$text,bg=$surface0] edit#[fg=$overlay0,bg=$surface0] · #[fg=$yellow,bg=$surface0,bold][ ]#[fg=$text,bg=$surface0] prompt#[fg=$overlay0,bg=$surface0] · #[fg=$yellow,bg=$surface0,bold]c#[fg=$text,bg=$surface0] copy#[fg=$overlay0,bg=$surface0] · #[fg=$yellow,bg=$surface0,bold]^c#[fg=$text,bg=$surface0] bottom#[fg=$surface0]"
+        mode_enter_search   "#[fg=$sky]#[fg=$crust,bg=$sky,bold] SEARCH #[fg=$sky,bg=$surface0,bold] Enter#[fg=$text,bg=$surface0] search#[fg=$overlay0,bg=$surface0] · #[fg=$sky,bg=$surface0,bold]Esc#[fg=$text,bg=$surface0] back#[fg=$surface0]"
+        mode_search         "#[fg=$sky]#[fg=$crust,bg=$sky,bold] SEARCH #[fg=$sky,bg=$surface0,bold] n/p#[fg=$text,bg=$surface0] next/prev#[fg=$overlay0,bg=$surface0] · #[fg=$sky,bg=$surface0,bold]c#[fg=$text,bg=$surface0] case#[fg=$overlay0,bg=$surface0] · #[fg=$sky,bg=$surface0,bold]w#[fg=$text,bg=$surface0] wrap#[fg=$overlay0,bg=$surface0] · #[fg=$sky,bg=$surface0,bold]o#[fg=$text,bg=$surface0] word#[fg=$overlay0,bg=$surface0] · #[fg=$sky,bg=$surface0,bold]jk#[fg=$text,bg=$surface0] scroll#[fg=$overlay0,bg=$surface0] · #[fg=$sky,bg=$surface0,bold]^c#[fg=$text,bg=$surface0] bottom#[fg=$surface0]"
+        mode_session        "#[fg=$pink]#[fg=$crust,bg=$pink,bold]󱂬 SESSION #[fg=$pink,bg=$surface0,bold] d#[fg=$text,bg=$surface0] detach#[fg=$overlay0,bg=$surface0] · #[fg=$pink,bg=$surface0,bold]w#[fg=$text,bg=$surface0] manager#[fg=$overlay0,bg=$surface0] · #[fg=$pink,bg=$surface0,bold]r#[fg=$text,bg=$surface0] rename#[fg=$overlay0,bg=$surface0] · #[fg=$pink,bg=$surface0,bold]c#[fg=$text,bg=$surface0] config#[fg=$overlay0,bg=$surface0] · #[fg=$pink,bg=$surface0,bold]p#[fg=$text,bg=$surface0] plugins#[fg=$overlay0,bg=$surface0] · #[fg=$pink,bg=$surface0,bold]l#[fg=$text,bg=$surface0] layouts#[fg=$overlay0,bg=$surface0] · #[fg=$pink,bg=$surface0,bold]s#[fg=$text,bg=$surface0] share#[fg=$surface0]"
+        mode_rename_tab     "#[fg=$mauve]#[fg=$crust,bg=$mauve,bold]󰑕 RENAME TAB #[fg=$mauve,bg=$surface0,bold] Enter#[fg=$text,bg=$surface0] confirm#[fg=$overlay0,bg=$surface0] · #[fg=$mauve,bg=$surface0,bold]Esc#[fg=$text,bg=$surface0] cancel#[fg=$surface0]"
+        mode_rename_pane    "#[fg=$teal]#[fg=$crust,bg=$teal,bold]󰑕 RENAME PANE #[fg=$teal,bg=$surface0,bold] Enter#[fg=$text,bg=$surface0] confirm#[fg=$overlay0,bg=$surface0] · #[fg=$teal,bg=$surface0,bold]Esc#[fg=$text,bg=$surface0] cancel#[fg=$surface0]"
+        mode_rename_session "#[fg=$pink]#[fg=$crust,bg=$pink,bold]󰑕 RENAME SESSION #[fg=$pink,bg=$surface0,bold] Enter#[fg=$text,bg=$surface0] confirm#[fg=$overlay0,bg=$surface0] · #[fg=$pink,bg=$surface0,bold]Esc#[fg=$text,bg=$surface0] cancel#[fg=$surface0]"
+        mode_prompt         "#[fg=$lavender]#[fg=$crust,bg=$lavender,bold]❯ PROMPT #[fg=$lavender,bg=$surface0,bold] Enter#[fg=$text,bg=$surface0] confirm#[fg=$overlay0,bg=$surface0] · #[fg=$lavender,bg=$surface0,bold]Esc#[fg=$text,bg=$surface0] cancel#[fg=$surface0]"
+        mode_tmux           "#[fg=$green]#[fg=$crust,bg=$green,bold] TMUX #[fg=$green,bg=$surface0,bold] Esc#[fg=$text,bg=$surface0] lock#[fg=$surface0]"
+        mode_default_to_mode "locked"
+
+        notification_format_unread           "#[fg=$yellow]#[fg=$crust,bg=$yellow]󰂚 #[fg=$text,bg=$surface0] {message}#[fg=$surface0] "
+        notification_format_no_notifications ""
+        notification_show_interval           "10"
+
+        // Strip CR/LF via bash (works on both Windows+WSL and native Linux) so a
+        // Windows CRLF `\r` doesn't jump the cursor back to column 0.
+        command_host_command    "bash -c \"hostname | tr -d '\\r\\n'\""
+        command_host_format     "#[fg=$blue]#[fg=$crust,bg=$blue]󰒋 #[fg=$text,bg=$surface0] {stdout}#[fg=$surface0]"
+        command_host_interval   "0"
+        command_host_rendermode "static"
     }
 }
 
@@ -241,5 +388,6 @@ explicit_theme_hue "dark"
 pane_frame_style "full"
 attach_to_session true
 bars_hidden_on_start "none"
+mode_hints_when_bars_hidden false
 session_indicator false
 stacked_pane_list_orientation "horizontal"
