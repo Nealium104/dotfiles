@@ -12,17 +12,17 @@ layout {
         pane split_direction="vertical" {
             pane size="33%" stacked=true {
                 pane name="docs" expanded=true command="bash" {
-                    args "-lc" "exec bash"
+                    args "-lc" "exec fish"
                 }
                 pane name="test" command="bash" {
-                    args "-lc" "exec bash"
+                    args "-lc" "exec fish"
                 }
                 pane name="shell" command="bash" {
-                    args "-lc" "exec bash"
+                    args "-lc" "exec fish"
                 }
             }
             pane name="nvim" focus=true command="bash" {
-                args "-lc" "nvim; exec bash"
+                args "-lc" "nvim; exec fish"
             }
         }
     }

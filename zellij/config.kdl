@@ -298,7 +298,7 @@ plugins {
 
         format_left   " {mode}"
         format_center ""
-        format_right  "{notifications}{command_host} "
+        format_right  ""
         format_space  ""
 
         format_hide_on_overlength "true"
@@ -360,7 +360,7 @@ session_serialization true
 serialize_pane_viewport true
 
 stacked_resize true
-stacked_pane_list true
+stacked_pane_list false
 
 ui {
   pane_frames {
@@ -381,7 +381,6 @@ terminal {
     hide_pointer_while_typing true
 }
 
-default_cwd "~/workspaces"
 web_sharing "on"
 web_server false
 explicit_theme_hue "dark"
@@ -390,4 +389,4 @@ attach_to_session true
 bars_hidden_on_start "none"
 mode_hints_when_bars_hidden false
 session_indicator false
-stacked_pane_list_orientation "horizontal"
+stacked_pane_list_orientation "vertical"

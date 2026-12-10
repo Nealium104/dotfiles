@@ -227,7 +227,7 @@ keybinds {
         bind "{secondary} Shift p" { ToggleGroupMarking; }
         // added to unlock-first
         bind "{secondary} Shift o" {
-            Run "bash" "-lc" "cd ~ && exec keyctl session ops bash -l" {
+            Run "bash" "-lc" "cd ~ && exec keyctl session ops fish -l" {
                 floating true
                 close_on_exit true
                 name "OPS"

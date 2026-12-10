@@ -3,7 +3,6 @@ return {
    cmd = "Trouble",
    opts = {},
    keys = {
-      { "<leader>a", "<cmd>Trouble diagnostics toggle<cr>", desc = "Diagnostics (Trouble)" },
       { "<leader>tt", "<cmd>Trouble diagnostics toggle<cr>", desc = "Diagnostics" },
       { "<leader>tb", "<cmd>Trouble diagnostics toggle filter.buf=0<cr>", desc = "Buffer diagnostics" },
       { "<leader>tq", "<cmd>Trouble qflist toggle<cr>", desc = "Quickfix list" },

@@ -31,6 +31,14 @@ end
 if status is-interactive
     set -g fish_greeting
 
+    # Default Zellij panes to ~/workspaces (config.kdl's default_cwd expands ~
+    # on Windows under zellij.exe, so handle it here for both WSL and Linux).
+    if set -q ZELLIJ; and test -d ~/workspaces
+        if test "$PWD" = "$HOME"; or string match -q '/mnt/c*' -- "$PWD"
+            cd ~/workspaces
+        end
+    end
+
     # eza aliases & abbreviations
     if command -q eza
         alias ls='eza'

@@ -220,15 +220,15 @@ return {
          local sessions = require('mini.sessions')
          sessions.setup()
          local function session_map(lhs, rhs, desc) vim.keymap.set('n', lhs, rhs, { desc = desc }) end
-         session_map('<leader>Sw', function() sessions.write('Session.vim') end, 'Write local session')
-         session_map('<leader>SW', function()
+         session_map('<leader>sw', function() sessions.write('Session.vim') end, 'Write local session')
+         session_map('<leader>sW', function()
             vim.ui.input({ prompt = 'Session name: ' }, function(name)
                if name and name ~= '' then sessions.write(name) end
             end)
          end, 'Write named session')
-         session_map('<leader>Sr', function() sessions.read() end, 'Restore default session')
-         session_map('<leader>Ss', function() sessions.select('read') end, 'Select session')
-         session_map('<leader>Sd', function() sessions.select('delete') end, 'Delete session')
+         session_map('<leader>sr', function() sessions.read() end, 'Restore default session')
+         session_map('<leader>ss', function() sessions.select('read') end, 'Select session')
+         session_map('<leader>sd', function() sessions.select('delete') end, 'Delete session')
          require('mini.surround').setup()
       end
    }

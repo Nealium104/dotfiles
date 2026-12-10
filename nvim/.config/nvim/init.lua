@@ -144,6 +144,16 @@ vim.opt.splitright = true -- vertical splits open to the right
 vim.opt.splitbelow = true -- horizontal splits open below
 vim.opt.inccommand = "split" -- live preview of :s substitutions in a split
 vim.opt.autoread = true -- reload the file if changes outside neovim happen
+-- Trigger autoread when returning from another Zellij pane or pausing in a buffer.
+vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "CursorHold" }, {
+   desc = "Check for external file changes",
+   group = vim.api.nvim_create_augroup("auto-checktime", { clear = true }),
+   callback = function()
+      if vim.bo.buftype == "" and vim.fn.mode() ~= "c" and vim.fn.getcmdwintype() == "" then
+         vim.cmd("silent! checktime")
+      end
+   end,
+})
 vim.opt.listchars = {
    tab = '~ ',
    trail = '•',
@@ -166,12 +176,14 @@ vim.api.nvim_create_autocmd("TextYankPost", {
 })
 
 -- Controls
-vim.keymap.set("n", "<space><space>x", "<cmd>source %<CR>")
-vim.keymap.set("n", "<space>x", ":.lua<CR>")
-vim.keymap.set("v", "<space>x", ":lua<CR>")
+vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>", { desc = "Clear search highlight" })
+vim.keymap.set("t", "<Esc><Esc>", "<C-\\><C-n>", { desc = "Exit terminal mode" })
+vim.keymap.set("n", "<leader><leader>x", "<cmd>source %<CR>", { desc = "Source current file" })
+vim.keymap.set("n", "<leader>x", ":.lua<CR>", { desc = "Run current Lua line" })
+vim.keymap.set("v", "<leader>x", ":lua<CR>", { desc = "Run selected Lua" })
 -- (e)dit (u)ndo tree: every version of the file, kept across sessions by
 -- undofile; press again to close. ships with neovim but isn't loaded by default
-vim.keymap.set("n", "<space>eu", function()
+vim.keymap.set("n", "<leader>eu", function()
    vim.cmd.packadd("nvim.undotree")
    require("undotree").open()
 end, { desc = "Undo tree" })

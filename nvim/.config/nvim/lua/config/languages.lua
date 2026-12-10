@@ -54,6 +54,7 @@ return {
       indent = 2,
       needs = { "hadolint (release binary)" },
    },
+   fish = { parsers = { "fish" } },
    git = { parsers = { "gitcommit", "git_rebase", "diff" } }, -- fugitive buffers
    go = {
       filetypes = { "go" },
@@ -90,6 +91,7 @@ return {
       indent = 2,
       needs = { "biome (npm)" },
    },
+   kdl = { parsers = { "kdl" } }, -- zellij config and layouts
    lua = {
       filetypes = { "lua" },
       servers = { "lua_ls" }, -- also formats
@@ -135,6 +137,7 @@ return {
       indent = 2,
       needs = { "go (release)" }, -- mason builds sqls with it
    },
+   toml = { parsers = { "toml" } },
    vim = { parsers = { "vim", "vimdoc", "query" } }, -- help pages, treesitter queries
    xml = { parsers = { "xml" } },
    yaml = {

@@ -31,6 +31,11 @@ return {
    lazy = false,
    keys = {
       {
+         "<leader>bd",
+         function() Snacks.bufdelete() end,
+         desc = "Delete buffer",
+      },
+      {
          "<leader>gl",
          function() Snacks.lazygit() end,
          desc = "Lazygit",
@@ -42,9 +47,9 @@ return {
          desc = "Open in browser",
       },
       {
-         "<leader>n",
+         "<leader>fn",
          function() Snacks.notifier.show_history() end,
-         desc = "Notification history",
+         desc = "Find notifications",
       },
       {
          "<leader>un",
@@ -76,7 +81,7 @@ return {
          function() Snacks.picker.files({ cwd = vim.fn.stdpath("config") }) end,
          desc = "Edit Neovim config",
       },
-      { "<space>eh", "<cmd>edit ~/.bash_history<cr>", desc = "Edit bash history file" },
+      { "<space>eh", "<cmd>edit ~/.local/share/fish/fish_history<cr>", desc = "Edit fish history file" },
       {
          "<space>ed",
          function() Snacks.picker.files({ cwd = vim.fn.expand("~/dotfiles") }) end,
@@ -84,6 +89,29 @@ return {
       },
    },
    init = function()
+      vim.api.nvim_create_autocmd("User", {
+         pattern = "VeryLazy",
+         callback = function()
+            -- UI toggles under <leader>u (with live on/off status in which-key).
+            Snacks.toggle.option("wrap", { name = "Wrap" }):map("<leader>uw")
+            Snacks.toggle.option("spell", { name = "Spelling" }):map("<leader>uS")
+            Snacks.toggle.option("relativenumber", { name = "Relative Number" }):map("<leader>ul")
+            Snacks.toggle.line_number():map("<leader>uL")
+            Snacks.toggle.option("conceallevel", { off = 0, on = 2, name = "Conceal" }):map("<leader>uc")
+            Snacks.toggle.diagnostics():map("<leader>uD")
+            Snacks.toggle.indent():map("<leader>ug")
+            Snacks.toggle.treesitter():map("<leader>uT")
+            Snacks.toggle({
+               name = "Animations",
+               get = function() return vim.g.snacks_animate ~= false and not vim.g.minianimate_disable end,
+               set = function(state)
+                  vim.g.snacks_animate = state
+                  vim.g.minianimate_disable = not state
+               end,
+            }):map("<leader>ua")
+         end,
+      })
+
       -- LSP progress as one notification with a spinner, updated in place
       -- (same id) instead of stacking new popups.
       vim.api.nvim_create_autocmd("LspProgress", {
@@ -147,10 +175,13 @@ return {
                -- life (-L) grows with the room, so a taller window gets a taller
                -- tree: 40 suited the old fixed 28 rows; cbonsai allows up to 200
                local life = math.min(200, math.floor(40 * bonsai.height / 28))
+               -- cbonsai -p prints malformed `\e[3-1m` for default-color empty cells,
+               -- which libvterm renders as stray `m`s; strip it while streaming live frames.
+               local strip_sgr = [[perl -e '$b=""; while(sysread(STDIN,$c,4096)){ $b.=$c; $b=~s/\e\[3-1m//g; my $k=($b=~/(\e(?:\[(?:3(?:-1?)?)?)?)\z/)?length($1):0; syswrite(STDOUT,substr($b,0,length($b)-$k,"")) if length($b)>$k } syswrite(STDOUT,$b) if length($b)']]
                return {
                   section = "terminal",
                   -- the sleep is the pause between trees, with the finished one shown
-                  cmd = ("cbonsai -l -p -t 0.06 -L %d -M 5 -c '%s'; sleep 10"):format(life, leaves),
+                  cmd = ("cbonsai -l -p -t 0.06 -L %d -M 5 -c '%s' | %s; sleep 10"):format(life, leaves, strip_sgr),
                   height = bonsai.height,
                   ttl = 0,
                }

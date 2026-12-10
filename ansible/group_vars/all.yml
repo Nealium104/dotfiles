@@ -9,22 +9,22 @@ upgrade: false
 ansible_python_interpreter: /usr/bin/python3
 
 # a release tag; "stable" can't be compared against `nvim --version`
-neovim_version: v0.12.3
+neovim_version: v0.13.0
 
 fnm_version: v1.39.0
 node_version: 24
 
-go_version: 1.27.1
+go_version: 1.27.5
 
 fzf_version: 0.74.4
 
-yq_version: v4.54.1
+yq_version: v4.54.3
 
-hadolint_version: v2.15.1
+hadolint_version: v2.16.1
 
 tealdeer_version: v1.9.0
 
-rclone_version: v1.75.1
+rclone_version: v1.76.0
 
 gitmux_version: v0.11.5
 
@@ -228,6 +228,7 @@ bash_completions:
   - { name: xh, cmd: xh --generate complete-bash }
   - { name: yq, cmd: yq shell-completion bash }
   - { name: fnm, cmd: fnm completions --shell bash }
+  - { name: zellij, cmd: zellij setup --generate-completion bash }
 
 # written to ~/.config/fish/completions/<name>.fish, where fish loads them
 # lazily on first use (cargo ships built-in with fish)
@@ -243,6 +244,7 @@ fish_completions:
   - { name: xh, cmd: xh --generate complete-fish }
   - { name: yq, cmd: yq shell-completion fish }
   - { name: fnm, cmd: fnm completions --shell fish }
+  - { name: zellij, cmd: zellij setup --generate-completion fish }
 
 # Windows-side packages installed with scoop (WSL only, no UAC)
 scoop_buckets:

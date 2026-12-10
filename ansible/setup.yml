@@ -363,58 +363,6 @@
             cmd: "{{ ansible_facts.env.HOME }}/.cargo/bin/uv python install 3.13"
             creates: "{{ ansible_facts.env.HOME }}/.local/bin/python3.13"
 
-        - name: Ensure bash completion directory exists
-          ansible.builtin.file:
-            path: "{{ ansible_facts.env.HOME }}/.local/share/bash-completion/completions"
-            state: directory
-            mode: '0755'
-
-        - name: Generate bash completions
-          ansible.builtin.command: "{{ item.cmd }}"
-          environment:
-            PATH: "{{ ansible_facts.env.HOME }}/.cargo/bin:{{ ansible_facts.env.HOME }}/.local/bin:{{ ansible_facts.env.PATH }}"
-          loop: "{{ bash_completions }}"
-          loop_control:
-            label: "{{ item.name }}"
-          register: completions
-          changed_when: false
-          check_mode: false
-
-        - name: Install bash completions
-          ansible.builtin.copy:
-            content: "{{ item.stdout }}\n"
-            dest: "{{ ansible_facts.env.HOME }}/.local/share/bash-completion/completions/{{ item.item.name }}"
-            mode: '0644'
-          loop: "{{ completions.results }}"
-          loop_control:
-            label: "{{ item.item.name }}"
-
-        - name: Ensure fish completion directory exists
-          ansible.builtin.file:
-            path: "{{ ansible_facts.env.HOME }}/.config/fish/completions"
-            state: directory
-            mode: '0755'
-
-        - name: Generate fish completions
-          ansible.builtin.command: "{{ item.cmd }}"
-          environment:
-            PATH: "{{ ansible_facts.env.HOME }}/.cargo/bin:{{ ansible_facts.env.HOME }}/.local/bin:{{ ansible_facts.env.PATH }}"
-          loop: "{{ fish_completions }}"
-          loop_control:
-            label: "{{ item.name }}"
-          register: fish_completions_out
-          changed_when: false
-          check_mode: false
-
-        - name: Install fish completions
-          ansible.builtin.copy:
-            content: "{{ item.stdout }}\n"
-            dest: "{{ ansible_facts.env.HOME }}/.config/fish/completions/{{ item.item.name }}.fish"
-            mode: '0644'
-          loop: "{{ fish_completions_out.results }}"
-          loop_control:
-            label: "{{ item.item.name }}"
-
         - name: Set fish as the default login shell
           become: true
           ansible.builtin.user:
@@ -605,11 +553,21 @@
                   register: zellij_link
                   changed_when: "'changed' in zellij_link.stdout"
 
+                # windows-side shim for EditScrollback: converts the Windows
+                # temp path to a WSL path and launches WSL nvim in-place.
+                # no mode stanza; windows filesystem doesn't keep unix permissions
+                - name: Install the zellij scrollback editor shim on windows # noqa: risky-file-permissions
+                  ansible.builtin.copy:
+                    src: zellij-nvim.cmd
+                    dest: "{{ windows_profile.stdout }}/AppData/Roaming/Zellij/zellij-nvim.cmd"
+
                 # how the config used to be found; either one would override the link.
                 # WSLENV forwards zellij's session vars bidirectionally (no /u or /w)
                 # so WSL panes see them and `zellij.exe action ...` called from WSL
-                # (e.g. smart-splits.nvim) knows which session/pane to target
-                - name: Set SHELL, WSLENV and unset old zellij variables for the windows user
+                # (e.g. smart-splits.nvim) knows which session/pane to target.
+                # EDITOR points windows zellij.exe's EditScrollback at WSL nvim
+                # (not in WSLENV, so WSL keeps its own EDITOR=nvim).
+                - name: Set SHELL, EDITOR, WSLENV and unset old zellij variables for the windows user
                   ansible.builtin.command:
                     argv:
                       - powershell.exe
@@ -618,6 +576,9 @@
                       - >-
                         if ([Environment]::GetEnvironmentVariable('SHELL', 'User') -ne 'wsl.exe') {
                         [Environment]::SetEnvironmentVariable('SHELL', 'wsl.exe', 'User'); 'changed' }
+                        $editor = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Zellij\zellij-nvim.cmd';
+                        if ([Environment]::GetEnvironmentVariable('EDITOR', 'User') -ne $editor) {
+                        [Environment]::SetEnvironmentVariable('EDITOR', $editor, 'User'); 'changed' }
                         foreach ($name in 'ZELLIJ_CONFIG_DIR', 'ZELLIJ_CONFIG_FILE') {
                         if ($null -ne [Environment]::GetEnvironmentVariable($name, 'User')) {
                         [Environment]::SetEnvironmentVariable($name, $null, 'User'); 'changed' } }
@@ -706,6 +667,60 @@
               loop: "{{ query('fileglob', dotfiles_dir ~ '/autohotkey/*.ahk') }}"
               loop_control:
                 label: "{{ item | basename }}"
+
+        # after the scoop block so ~/.local/bin/zellij exists on WSL too.
+        # stripping \r keeps output from Windows binaries (zellij.exe) valid in bash/fish.
+        - name: Ensure bash completion directory exists
+          ansible.builtin.file:
+            path: "{{ ansible_facts.env.HOME }}/.local/share/bash-completion/completions"
+            state: directory
+            mode: '0755'
+
+        - name: Generate bash completions
+          ansible.builtin.command: "{{ item.cmd }}"
+          environment:
+            PATH: "{{ ansible_facts.env.HOME }}/.cargo/bin:{{ ansible_facts.env.HOME }}/.local/bin:{{ ansible_facts.env.PATH }}"
+          loop: "{{ bash_completions }}"
+          loop_control:
+            label: "{{ item.name }}"
+          register: completions
+          changed_when: false
+          check_mode: false
+
+        - name: Install bash completions
+          ansible.builtin.copy:
+            content: "{{ item.stdout | replace('\r', '') }}\n"
+            dest: "{{ ansible_facts.env.HOME }}/.local/share/bash-completion/completions/{{ item.item.name }}"
+            mode: '0644'
+          loop: "{{ completions.results }}"
+          loop_control:
+            label: "{{ item.item.name }}"
+
+        - name: Ensure fish completion directory exists
+          ansible.builtin.file:
+            path: "{{ ansible_facts.env.HOME }}/.config/fish/completions"
+            state: directory
+            mode: '0755'
+
+        - name: Generate fish completions
+          ansible.builtin.command: "{{ item.cmd }}"
+          environment:
+            PATH: "{{ ansible_facts.env.HOME }}/.cargo/bin:{{ ansible_facts.env.HOME }}/.local/bin:{{ ansible_facts.env.PATH }}"
+          loop: "{{ fish_completions }}"
+          loop_control:
+            label: "{{ item.name }}"
+          register: fish_completions_out
+          changed_when: false
+          check_mode: false
+
+        - name: Install fish completions
+          ansible.builtin.copy:
+            content: "{{ item.stdout | replace('\r', '') }}\n"
+            dest: "{{ ansible_facts.env.HOME }}/.config/fish/completions/{{ item.item.name }}.fish"
+            mode: '0644'
+          loop: "{{ fish_completions_out.results }}"
+          loop_control:
+            label: "{{ item.item.name }}"
 
         # discord listens on a windows named pipe, which nvim's cord plugin
         # can't open from WSL. config/discord.lua bridges to it with socat and

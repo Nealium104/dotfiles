@@ -116,15 +116,18 @@ return {
       vim.api.nvim_create_autocmd("LspAttach", {
          group = vim.api.nvim_create_augroup("native-lsp-keymaps", { clear = true }),
          callback = function(args)
-            local function map(lhs, rhs, desc)
-               vim.keymap.set("n", lhs, rhs, { buffer = args.buf, silent = true, desc = desc })
+            local function map(lhs, rhs, desc, opts)
+               vim.keymap.set("n", lhs, rhs, vim.tbl_extend("force", { buffer = args.buf, silent = true, desc = desc }, opts or {}))
             end
-            map("gd", vim.lsp.buf.definition, "Go to definition")
-            map("gy", vim.lsp.buf.type_definition, "Go to type definition")
+            map("gd", function() Snacks.picker.lsp_definitions() end, "Go to definition")
+            map("gD", function() Snacks.picker.lsp_declarations() end, "Go to declaration")
+            map("gr", function() Snacks.picker.lsp_references() end, "References", { nowait = true })
+            map("gi", function() Snacks.picker.lsp_implementations() end, "Go to implementation")
+            map("gy", function() Snacks.picker.lsp_type_definitions() end, "Go to type definition")
             map("K", vim.lsp.buf.hover, "Hover documentation")
-            map("<leader>rn", vim.lsp.buf.rename, "Rename symbol")
-            map("<leader>ca", vim.lsp.buf.code_action, "Code action")
-            map("<leader>cs", vim.lsp.buf.document_symbol, "Document symbols")
+            map("<leader>cr", vim.lsp.buf.rename, "Rename symbol")
+            vim.keymap.set({ "n", "v" }, "<leader>ca", vim.lsp.buf.code_action, { buffer = args.buf, silent = true, desc = "Code action" })
+            map("<leader>cs", function() Snacks.picker.lsp_symbols() end, "Document symbols")
             map("<leader>cS", function() Snacks.picker.lsp_workspace_symbols() end, "Workspace symbols")
 
             -- Show inlay hints when supported (toggle: <leader>ui).

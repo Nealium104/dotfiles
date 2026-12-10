@@ -35,7 +35,7 @@ return {
             end
             map("<leader>ob", "backlinks", "Backlinks")
             map("<leader>of", "follow_link", "Follow link")
-            map("<leader>ch", "toggle_checkbox", "Toggle checkbox")
+            map("<leader>oc", "toggle_checkbox", "Toggle checkbox")
          end,
       },
    },

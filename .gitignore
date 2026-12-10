@@ -4,3 +4,4 @@ target/
 gh/.config/gh/hosts.yml
 .bashrc.local
 *.kdl.back
+config.fish.local
