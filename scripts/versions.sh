@@ -53,7 +53,6 @@ row ansible-lint "$(ver ansible-lint --version)" latest
 row ansible-core "$(ver ansible --version)" latest
 row ty "$(ver ty --version)" latest
 row composer "$(ver composer --version)" latest
-row claude "$(ver claude --version)" latest
 row tpm "$(git -C "$HOME/.tmux/plugins/tpm" log -1 --format='%h %cs' 2>/dev/null)" latest
 
 apt_packages=$(awk '/^core_packages:/ { on = 1; next } on && /^ *- / { print $2; next } on && /^ *#/ { next } on { exit }' "$vars")
