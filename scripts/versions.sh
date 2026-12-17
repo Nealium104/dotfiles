@@ -6,17 +6,24 @@
 repo="$(dirname "$(dirname "$(readlink -f "$0")")")"
 vars="$repo/ansible/group_vars/all.yml"
 
-# first, so the playbook's copies win over any other go or node on the
-# machine
-PATH="$HOME/.cargo/bin:$HOME/.local/bin:/usr/local/go/bin:$HOME/.local/share/fnm/aliases/default/bin:$PATH"
+PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 # value of a top-level `key: value` line in group_vars, without a leading v
 pin() { awk -F': *' -v k="$1" '$1 == k { sub(/^v/, "", $2); print $2 }' "$vars"; }
 
+# a top-level list in group_vars, one entry a line, without comments
+list() { awk -v k="$1:" '$1 == k { on = 1; next } on && /^ *- / { print $2; next } on && /^ *#/ { next } on { exit }' "$vars"; }
+
 # first thing that looks like a version number in a command's output
 ver() { "$@" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1; }
 
-apt_ver() { dpkg-query -W -f '${Version}' "$1" 2>/dev/null; }
+if command -v pacman >/dev/null; then
+  package_ver() { pacman -Q "$1" 2>/dev/null | cut -d' ' -f2; }
+  packages=$(list pacman_packages)
+else
+  package_ver() { dpkg-query -W -f '${Version}' "$1" 2>/dev/null; }
+  packages=$(list apt_packages)
+fi
 
 row() {
   local tool=$1 installed=$2 wanted=$3 note=
@@ -25,40 +32,31 @@ row() {
   elif [ "$wanted" != latest ] && [[ "$installed" != ${wanted%x}* ]]; then
     note=differs
   fi
-  printf '%-26s %-32s %-10s %s\n' "$tool" "$installed" "$wanted" "$note"
+  printf '%-32s %-32s %-10s %s\n' "$tool" "$installed" "$wanted" "$note"
 }
 
-printf '%-26s %-32s %-10s\n' TOOL INSTALLED WANTED
+printf '%-32s %-32s %-10s\n' TOOL INSTALLED WANTED
 
-row neovim "$(ver nvim --version)" "$(pin neovim_version)"
-row go "$(ver go version)" "$(pin go_version)"
-row fnm "$(ver fnm --version)" "$(pin fnm_version)"
-row cargo-binstall "$(ver cargo binstall -V)" "$(pin binstall_version)"
-row fzf "$(ver fzf --version)" "$(pin fzf_version)"
-row yq "$(ver yq --version)" "$(pin yq_version)"
-row hadolint "$(ver hadolint --version)" "$(pin hadolint_version)"
-row tealdeer "$(ver tldr --version)" "$(pin tealdeer_version)"
-row rclone "$(ver rclone version)" "$(pin rclone_version)"
-row gitmux "$(ver gitmux -V)" "$(pin gitmux_version)"
-row lazygit "$(ver lazygit --version)" "$(pin lazygit_version)"
-row node "$(ver node --version)" "$(pin node_version).x"
+row mise "$(ver mise --version)" "$(pin mise_version)"
 
-while read -r name bin version; do
-  row "$name" "$(ver "$bin" --version)" "$version"
-done < <(sed -nE 's/^ *- *\{ *name: *([^, ]+), *bin: *([^, ]+), *version: *([^ }]+) *\}.*/\1 \2 \3/p' "$vars")
+# everything in mise's config, conf.d included. from $HOME, so a project's
+# own mise.toml doesn't get a say
+if command -v mise >/dev/null; then
+  while IFS=$'\t' read -r tool installed wanted; do
+    [ "$wanted" = stable ] && wanted=latest
+    row "$tool" "$installed" "$wanted"
+  done < <(cd "$HOME" && mise ls --global --json 2>/dev/null |
+    jq -r 'to_entries[] | .key as $k | .value[] | [$k, (if .installed then .version else "" end), .requested_version] | @tsv')
+fi
 
 row rustc "$(ver rustc --version)" latest
 row rust-analyzer "$(ver rust-analyzer --version)" latest
-row ansible-lint "$(ver ansible-lint --version)" latest
 row ansible-core "$(ver ansible --version)" latest
-row ty "$(ver ty --version)" latest
 row composer "$(ver composer --version)" latest
 row tpm "$(git -C "$HOME/.tmux/plugins/tpm" log -1 --format='%h %cs' 2>/dev/null)" latest
 
-apt_packages=$(awk '/^core_packages:/ { on = 1; next } on && /^ *- / { print $2; next } on && /^ *#/ { next } on { exit }' "$vars")
-apt_packages+=" docker-ce"
-for package in $apt_packages; do
-  row "$package" "$(apt_ver "$package")" latest
+for package in $packages; do
+  row "$package" "$(package_ver "$package")" latest
 done
 
 # windows-side apps and nerd fonts live under scoop on WSL
@@ -70,8 +68,7 @@ if [ -x /mnt/c/Windows/System32/cmd.exe ]; then
       local manifest="$scoop_apps/${1,,}/current/manifest.json"
       [ -r "$manifest" ] && jq -r '.version // empty' "$manifest" 2>/dev/null
     }
-    scoop_pkgs=$(awk '/^scoop_packages:/ { on = 1; next } on && /^ *- / { print $2; next } on && /^ *#/ { next } on { exit }' "$vars")
-    for pkg in $scoop_pkgs; do
+    for pkg in $(list scoop_packages); do
       row "$pkg (windows)" "$(scoop_ver "$pkg")" latest
     done
     for font in $(sed -nE 's/^ *- *\{ *scoop: *\[([^]]+)\],.*/\1/p' "$vars" | tr ',' '\n' | tr -d ' '); do

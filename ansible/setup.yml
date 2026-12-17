@@ -48,985 +48,924 @@
               ./install.sh again.
           when: "'/run/systemd/system' is not exists"
 
-    # before the first cache update: a stale signing key fails whole update.
-    # a normal run only fetches a key that's missing, so an unreachable
-    # keyserver doesn't stop it; --upgrade refreshes them all
-    - name: Set up third-party apt repositories
-      become: true
-      block:
-        - name: Create keyrings directory
-          ansible.builtin.file:
-            path: /etc/apt/keyrings
-            state: directory
-            mode: '0755'
-
-        - name: Add apt signing keys
-          ansible.builtin.get_url:
-            url: "{{ item.key_url }}"
-            dest: "{{ item.key_dest }}"
-            mode: '0644'
-            force: "{{ upgrade | bool }}"
-          loop: "{{ apt_repos }}"
-          loop_control:
-            label: "{{ item.name }}"
-
-        # what add-apt-repository and ansible's apt_repository wrote for the
-        # fastfetch PPA. apt refuses to update while one of these names the
-        # same repo with a different key
-        - name: Remove earlier fastfetch PPA entries
-          ansible.builtin.file:
-            path: "/etc/apt/sources.list.d/{{ item }}"
-            state: absent
-          loop:
-            - "zhangsongcui3371-ubuntu-fastfetch-{{ ansible_facts.distribution_release }}.sources"
-            - "zhangsongcui3371-ubuntu-fastfetch-{{ ansible_facts.distribution_release }}.list"
-            - "ppa_zhangsongcui3371_fastfetch_{{ ansible_facts.distribution_release }}.list"
-
-        - name: Add apt repositories
-          ansible.builtin.copy:
-            content: "deb [arch=amd64 signed-by={{ item.key_dest }}] {{ item.repo }}\n"
-            dest: "/etc/apt/sources.list.d/{{ item.name }}.list"
-            mode: '0644'
-          loop: "{{ apt_repos }}"
-          loop_control:
-            label: "{{ item.name }}"
-
     - name: List installed packages
       ansible.builtin.package_facts:
 
-    # apt update reaches every repo, so a normal run only does it when a
-    # package still needs installing; installed ones are left as they are
-    # anyway. --upgrade always updates
-    - name: Update apt cache and install core packages
-      become: true
-      vars:
-        missing_packages: "{{ core_packages | reject('in', ansible_facts.packages) | list }}"
-      ansible.builtin.apt:
-        name: "{{ core_packages }}"
-        state: "{{ 'latest' if upgrade | bool else 'present' }}"
-        update_cache: "{{ upgrade | bool or missing_packages | length > 0 }}"
+    - name: Install system packages with apt
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        # before the first cache update: a stale signing key fails whole update.
+        # a normal run only fetches a key that's missing, so an unreachable
+        # keyserver doesn't stop it; --upgrade refreshes them all
+        - name: Set up third-party apt repositories
+          become: true
+          block:
+            - name: Create keyrings directory
+              ansible.builtin.file:
+                path: /etc/apt/keyrings
+                state: directory
+                mode: '0755'
 
-    # from the lists apt already has; the step above refreshes them on
-    # --upgrade or a fresh machine. reported at the end of the run
-    - name: Install optional packages
+            - name: Add apt signing keys
+              ansible.builtin.get_url:
+                url: "{{ item.key_url }}"
+                dest: "{{ item.key_dest }}"
+                mode: '0644'
+                force: "{{ upgrade | bool }}"
+              loop: "{{ apt_repos }}"
+              loop_control:
+                label: "{{ item.name }}"
+
+            # what add-apt-repository and ansible's apt_repository wrote for the
+            # fastfetch PPA. apt refuses to update while one of these names the
+            # same repo with a different key
+            - name: Remove earlier fastfetch PPA entries
+              ansible.builtin.file:
+                path: "/etc/apt/sources.list.d/{{ item }}"
+                state: absent
+              loop:
+                - "zhangsongcui3371-ubuntu-fastfetch-{{ ansible_facts.distribution_release }}.sources"
+                - "zhangsongcui3371-ubuntu-fastfetch-{{ ansible_facts.distribution_release }}.list"
+                - "ppa_zhangsongcui3371_fastfetch_{{ ansible_facts.distribution_release }}.list"
+
+            - name: Add apt repositories
+              ansible.builtin.copy:
+                content: "deb [arch=amd64 signed-by={{ item.key_dest }}] {{ item.repo }}\n"
+                dest: "/etc/apt/sources.list.d/{{ item.name }}.list"
+                mode: '0644'
+              loop: "{{ apt_repos }}"
+              loop_control:
+                label: "{{ item.name }}"
+
+        # apt update reaches every repo, so a normal run only does it when a
+        # package still needs installing; installed ones are left as they are
+        # anyway. --upgrade always updates
+        - name: Update apt cache and install system packages
+          become: true
+          vars:
+            missing_packages: "{{ apt_packages | reject('in', ansible_facts.packages) | list }}"
+          ansible.builtin.apt:
+            name: "{{ apt_packages }}"
+            state: "{{ 'latest' if upgrade | bool else 'present' }}"
+            update_cache: "{{ upgrade | bool or missing_packages | length > 0 }}"
+
+        # from the lists apt already has; the step above refreshes them on
+        # --upgrade or a fresh machine. reported at the end of the run
+        - name: Install optional packages
+          become: true
+          ansible.builtin.apt:
+            name: "{{ item }}"
+            state: "{{ 'latest' if upgrade | bool else 'present' }}"
+          loop: "{{ apt_optional_packages }}"
+          register: optional_install
+          ignore_errors: true
+
+    # a normal run installs what's missing from the package lists pacman
+    # already has, and leaves the rest alone. --upgrade upgrades the whole
+    # system first, as arch expects: syncing the lists without upgrading is a
+    # partial upgrade. a 404 for a missing package means the lists are stale,
+    # and `make upgrade` fixes that
+    - name: Install system packages with pacman
+      when: is_arch
       become: true
-      ansible.builtin.apt:
-        name: "{{ item }}"
-        state: "{{ 'latest' if upgrade | bool else 'present' }}"
-      loop: "{{ optional_packages }}"
-      register: optional_install
+      block:
+        - name: Upgrade the system
+          community.general.pacman:
+            update_cache: true
+            upgrade: true
+          when: upgrade | bool
+
+        - name: Install pacman packages
+          community.general.pacman:
+            name: "{{ pacman_packages + pacman_desktop_packages }}"
+            state: present
+
+        # composer wants these, and arch ships them switched off
+        - name: Switch on php extensions
+          ansible.builtin.replace:
+            path: /etc/php/php.ini
+            regexp: '^;(extension=(iconv|zip))$'
+            replace: '\1'
+
+        # nvim's php debugger attaches
+        - name: Switch on xdebug
+          ansible.builtin.replace:
+            path: /etc/php/conf.d/xdebug.ini
+            regexp: '^;(zend_extension=xdebug\.so)$'
+            replace: '\1'
+
+    # paru runs sudo itself, which can't see ansible's become password; it
+    # gets the one install.sh asked for through scripts/askpass.sh
+    - name: Install optional arch packages
+      when: is_arch and '/usr/bin/paru' is exists
+      ansible.builtin.command:
+        argv: [paru, -S, --needed, --noconfirm, --skipreview, --sudoflags=-A, "{{ item }}"]
+      environment:
+        SUDO_ASKPASS: "{{ dotfiles_dir }}/scripts/askpass.sh"
+      loop: "{{ arch_optional_packages }}"
+      register: arch_optional_install
+      changed_when: "'there is nothing to do' not in arch_optional_install.stdout + arch_optional_install.stderr"
       ignore_errors: true
 
-    - name: Create a temporary directory for packages
-      ansible.builtin.tempfile:
+    - name: Ensure ~/.local/bin exists
+      ansible.builtin.file:
+        path: "{{ ansible_facts.env.HOME }}/.local/bin"
         state: directory
-        suffix: _ansible
-      register: tmp
-      check_mode: false
+        mode: '0755'
 
-    - name: Main tasks
+    # WSL has no linux notification service, so tools that call notify-send
+    # (tmux's pomodoro timer) get a script that shows a windows toast
+    - name: Install the notify-send shim
+      ansible.builtin.copy:
+        src: notify-send
+        dest: "{{ ansible_facts.env.HOME }}/.local/bin/notify-send"
+        mode: '0755'
+      when: is_wsl
+
+    # a real directory, so stow links the theme file into it rather than
+    # linking ~/.config/btop itself (btop would then write its config and
+    # log into this repo)
+    - name: Ensure btop theme directory exists
+      ansible.builtin.file:
+        path: "{{ ansible_facts.env.HOME }}/.config/btop/themes"
+        state: directory
+        mode: '0755'
+
+    # same reason as btop: fish writes fish_variables into ~/.config/fish
+    - name: Ensure fish conf.d directory exists
+      ansible.builtin.file:
+        path: "{{ ansible_facts.env.HOME }}/.config/fish/conf.d"
+        state: directory
+        mode: '0755'
+
+    # same reason as btop: the playbook links per-machine extras into
+    # conf.d, and `mise use -g` should edit config.toml, in this repo
+    - name: Ensure mise conf.d directory exists
+      ansible.builtin.file:
+        path: "{{ ansible_facts.env.HOME }}/.config/mise/conf.d"
+        state: directory
+        mode: '0755'
+
+    # same reason as btop: `systemctl --user enable` writes its links into
+    # this directory, and hypr/ keeps its own backups beside the config
+    - name: Ensure desktop config directories exist
+      ansible.builtin.file:
+        path: "{{ ansible_facts.env.HOME }}/.config/{{ item }}"
+        state: directory
+        mode: '0755'
+      loop: [systemd/user, hypr]
+      when: is_arch
+
+    # same reason as btop: gh keeps its login token in this directory
+    - name: Ensure gh config directory exists
+      ansible.builtin.file:
+        path: "{{ ansible_facts.env.HOME }}/.config/gh"
+        state: directory
+        mode: '0755'
+
+    # real directories, so stow links the files in them rather than the
+    # directories themselves. git: if stow linked the whole directory, the
+    # backup below would rename this repo's copy of ignore. bash completions:
+    # setup.yml writes generated ones in there, which would land in this repo
+    - name: Check whether directories stow shares are links
+      ansible.builtin.stat:
+        path: "{{ ansible_facts.env.HOME }}/{{ item }}"
+        follow: false
+      loop: "{{ shared_stow_dirs }}"
+      register: shared_dirs
+
+    # only the link goes, never what it points at
+    - name: Remove those links
+      ansible.builtin.file:
+        path: "{{ item.stat.path }}"
+        state: absent
+      loop: "{{ shared_dirs.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stat.islnk | default(false)
+
+    - name: Ensure those directories exist
+      ansible.builtin.file:
+        path: "{{ ansible_facts.env.HOME }}/{{ item }}"
+        state: directory
+        mode: '0755'
+      loop: "{{ shared_stow_dirs }}"
+
+    - name: Check for existing configs that would conflict with stow
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+      loop:
+        - "{{ ansible_facts.env.HOME }}/.bashrc"
+        - "{{ ansible_facts.env.HOME }}/.bash_aliases"
+        - "{{ ansible_facts.env.HOME }}/.inputrc"
+        - "{{ ansible_facts.env.HOME }}/.local/bin/issue-branch"
+        - "{{ ansible_facts.env.HOME }}/.gitconfig"
+        - "{{ ansible_facts.env.HOME }}/.gitconfig-personal"
+        - "{{ ansible_facts.env.HOME }}/.config/bat"
+        - "{{ ansible_facts.env.HOME }}/.config/bottom"
+        - "{{ ansible_facts.env.HOME }}/.config/btop/themes/catppuccin_macchiato.theme"
+        - "{{ ansible_facts.env.HOME }}/.config/fastfetch"
+        - "{{ ansible_facts.env.HOME }}/.config/fish/config.fish"
+        - "{{ ansible_facts.env.HOME }}/.config/fish/conf.d/catppuccin.fish"
+        - "{{ ansible_facts.env.HOME }}/.config/gh/config.yml"
+        - "{{ ansible_facts.env.HOME }}/.config/git/ignore"
+        - "{{ ansible_facts.env.HOME }}/.config/lazygit"
+        - "{{ ansible_facts.env.HOME }}/.config/mise/config.toml"
+        - "{{ ansible_facts.env.HOME }}/.config/nvim"
+        - "{{ ansible_facts.env.HOME }}/.config/starship.toml"
+        - "{{ ansible_facts.env.HOME }}/.config/wezterm"
+        - "{{ ansible_facts.env.HOME }}/.tmux.conf"
+        # desktop, arch only
+        - "{{ ansible_facts.env.HOME }}/.config/environment.d/envvars.conf"
+        - "{{ ansible_facts.env.HOME }}/.config/hypr/hyprland.lua"
+        - "{{ ansible_facts.env.HOME }}/.config/hypr/hyprpaper.conf"
+        - "{{ ansible_facts.env.HOME }}/.config/hypr/walls"
+        - "{{ ansible_facts.env.HOME }}/.config/swappy"
+        - "{{ ansible_facts.env.HOME }}/.config/systemd/user/pcloud-mount.service"
+        - "{{ ansible_facts.env.HOME }}/.config/uwsm"
+        - "{{ ansible_facts.env.HOME }}/.config/waybar"
+      register: existing_configs
+
+    - name: Remove existing config symlinks
+      ansible.builtin.file:
+        path: "{{ item.item }}"
+        state: absent
+      loop: "{{ existing_configs.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stat.exists and item.stat.islnk
+
+    - name: Back up existing configs that aren't symlinks
+      ansible.builtin.command:
+        cmd: "mv {{ item.item }} {{ item.item }}.bak-{{ ansible_facts.date_time.epoch }}"
+      changed_when: true
+      loop: "{{ existing_configs.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stat.exists and not item.stat.islnk
+
+    - name: Stow Local Configs
+      ansible.builtin.command:
+        cmd: "stow -v -t {{ lookup('env', 'HOME') }} {{ item }}"
+        chdir: "{{ dotfiles_dir }}"
+      loop: "{{ stow_packages + (stow_packages_desktop if is_arch else []) }}"
+      register: stow_result
+      changed_when: "'LINK' in stow_result.stderr"
+
+    # their .wants links stay out of the repo, in the real directory above.
+    # the pcloud mount only where rclone has been set up (`rclone config`)
+    - name: Enable the desktop's user services
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        scope: user
+        enabled: true
+        daemon_reload: true
+      loop: >-
+        {{ ['waybar.service', 'hyprpolkitagent.service']
+           + (['pcloud-mount.service'] if (ansible_facts.env.HOME ~ '/.config/rclone/rclone.conf') is exists else []) }}
+      when: is_arch
+
+    - name: Link the mise tools for this kind of machine
+      ansible.builtin.file:
+        src: "{{ dotfiles_dir }}/ansible/files/mise/{{ 'wsl' if is_wsl else 'native' }}.toml"
+        dest: "{{ ansible_facts.env.HOME }}/.config/mise/conf.d/{{ 'wsl' if is_wsl else 'native' }}.toml"
+        state: link
+
+    - name: Unlink the ones for the other kind
+      ansible.builtin.file:
+        path: "{{ ansible_facts.env.HOME }}/.config/mise/conf.d/{{ 'native' if is_wsl else 'wsl' }}.toml"
+        state: absent
+
+    # zellij/ isn't a stow package (windows zellij.exe reads it in place on
+    # WSL), so native linux links its config here instead
+    - name: Link the zellij config on native linux
+      when: not is_wsl
       block:
-        - name: Check for existing neovim
-          ansible.builtin.command: /opt/nvim/bin/nvim --version
-          register: check_nvim
-          failed_when: false # neovim may not exist yet
-          changed_when: false
+        - name: Ensure zellij config directory exists
+          ansible.builtin.file:
+            path: "{{ ansible_facts.env.HOME }}/.config/zellij"
+            state: directory
+            mode: '0755'
 
-        - name: Install or update neovim
-          when: check_nvim.rc != 0 or neovim_version not in check_nvim.stdout
+        # keybinds/ used to be a real directory holding a written custom.kdl.
+        # drop that copy so the link below can replace the empty directory
+        - name: Look for an old written keybinds directory
+          ansible.builtin.stat:
+            path: "{{ ansible_facts.env.HOME }}/.config/zellij/keybinds"
+            follow: false
+          register: zellij_keybinds_dest
+
+        - name: Remove the old written custom.kdl
+          ansible.builtin.file:
+            path: "{{ ansible_facts.env.HOME }}/.config/zellij/keybinds/custom.kdl"
+            state: absent
+          when: zellij_keybinds_dest.stat.isdir | default(false)
+
+        # zellij writes a default config.kdl the first time it runs without
+        # one. kept beside the link, as the stow conflicts above are
+        - name: Look for a config.kdl that isn't the link
+          ansible.builtin.stat:
+            path: "{{ ansible_facts.env.HOME }}/.config/zellij/config.kdl"
+            follow: false
+          register: zellij_config_dest
+
+        - name: Back up that config.kdl
+          ansible.builtin.command:
+            cmd: >-
+              mv {{ zellij_config_dest.stat.path }}
+              {{ zellij_config_dest.stat.path }}.bak-{{ ansible_facts.date_time.epoch }}
+          changed_when: true
+          when: zellij_config_dest.stat.exists and not zellij_config_dest.stat.islnk
+
+        # force only replaces an empty directory; anything else in there fails
+        - name: Link zellij config.kdl, layouts and keybinds
+          ansible.builtin.file:
+            src: "{{ dotfiles_dir }}/zellij/{{ item }}"
+            dest: "{{ ansible_facts.env.HOME }}/.config/zellij/{{ item }}"
+            state: link
+            force: "{{ item == 'keybinds' }}"
+          loop: [config.kdl, layouts, keybinds]
+
+    # mise's config is linked into place above. --yes skips its prompts,
+    # and the first install of the rust toolchain fetches rustup
+    - name: Install mise tools
+      ansible.builtin.command:
+        argv: [mise, install, --yes]
+      environment:
+        PATH: "{{ tool_path }}"
+      register: mise_install
+      changed_when: "'installed 0 tools' not in mise_install.stdout + mise_install.stderr"
+
+    - name: Look for newer releases of mise tools
+      ansible.builtin.command:
+        argv: [mise, outdated, --json]
+      environment:
+        PATH: "{{ tool_path }}"
+      register: mise_outdated
+      changed_when: false
+      check_mode: false
+      when: upgrade | bool
+
+    # within the versions the config allows; `make outdated` lists the
+    # pins with newer releases
+    - name: Upgrade mise tools
+      ansible.builtin.command:
+        argv: [mise, upgrade, --yes]
+      environment:
+        PATH: "{{ tool_path }}"
+      changed_when: true
+      when: upgrade | bool and mise_outdated.stdout | from_json | length > 0
+
+    # mise's rust is "stable"; rustup moves that to the newest release
+    - name: Update rust toolchain
+      ansible.builtin.command:
+        cmd: "{{ ansible_facts.env.HOME }}/.cargo/bin/rustup update"
+      register: rustup_update
+      changed_when: "'updated' in rustup_update.stdout"
+      when: upgrade | bool
+
+    - name: Download the tldr pages
+      ansible.builtin.command:
+        cmd: tldr --update
+        creates: "{{ ansible_facts.env.HOME }}/.cache/tealdeer"
+      environment:
+        PATH: "{{ tool_path }}"
+
+    # mason's nginx-language-server needs python <3.14, older than arch's;
+    # mason falls back to a versioned python3.X on PATH, and uv links one
+    # into ~/.local/bin (on tool_path)
+    - name: Install python 3.13 for mason
+      ansible.builtin.command:
+        cmd: uv python install 3.13
+        creates: "{{ ansible_facts.env.HOME }}/.local/bin/python3.13"
+      environment:
+        PATH: "{{ tool_path }}"
+
+    - name: Set fish as the default login shell
+      become: true
+      ansible.builtin.user:
+        name: "{{ lookup('env', 'USER') }}"
+        shell: /usr/bin/fish
+
+    - name: Install composer
+      become: true
+      ansible.builtin.get_url:
+        url: https://getcomposer.org/download/latest-stable/composer.phar
+        dest: /usr/local/bin/composer
+        mode: '0755'
+        force: "{{ upgrade | bool }}"
+
+    - name: Install windows apps and nerd fonts with scoop
+      when: is_wsl
+      block:
+        # scoop installs in user space (%USERPROFILE%\scoop) with no UAC.
+        # called via its full shim path so it works before WSL restarts to
+        # pick up the updated windows PATH
+        - name: Note scoop paths on windows
+          ansible.builtin.set_fact:
+            scoop_ps1: "{{ windows_profile_raw.stdout | trim }}\\scoop\\shims\\scoop.ps1"
+            autohotkey_exe: "{{ windows_profile_raw.stdout | trim }}\\scoop\\apps\\autohotkey\\current\\v2\\AutoHotkey64.exe"
+
+        - name: Install scoop
+          ansible.builtin.command:
+            argv:
+              - powershell.exe
+              - -NoProfile
+              - -Command
+              - >-
+                Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force;
+                Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
+            chdir: /mnt/c
+            creates: "{{ windows_profile.stdout }}/scoop/shims/scoop.ps1"
+
+        # git lives in scoop's default main bucket and is required before
+        # scoop can add or update other buckets
+        - name: Install git for scoop
+          ansible.builtin.command:
+            argv:
+              - powershell.exe
+              - -NoProfile
+              - -Command
+              - "& '{{ scoop_ps1 }}' install git"
+            chdir: /mnt/c
+            creates: "{{ windows_profile.stdout }}/scoop/apps/git/current"
+
+        - name: Add scoop buckets
+          ansible.builtin.command:
+            argv:
+              - powershell.exe
+              - -NoProfile
+              - -Command
+              - "& '{{ scoop_ps1 }}' bucket add {{ item }}"
+            chdir: /mnt/c
+            creates: "{{ windows_profile.stdout }}/scoop/buckets/{{ item }}"
+          loop: "{{ scoop_buckets }}"
+
+        - name: Update scoop buckets
+          ansible.builtin.command:
+            argv:
+              - powershell.exe
+              - -NoProfile
+              - -Command
+              - "& '{{ scoop_ps1 }}' update"
+            chdir: /mnt/c
+          register: scoop_self_update
+          changed_when: "'Updated' in scoop_self_update.stdout"
+          when: upgrade | bool
+
+        - name: List installed scoop packages
+          ansible.builtin.find:
+            paths: "{{ windows_profile.stdout }}/scoop/apps"
+            file_type: directory
+            depth: 1
+          register: scoop_apps_dir
+          check_mode: false
+          when: (windows_profile.stdout ~ '/scoop/apps') is exists
+
+        - name: Work out what scoop needs to install
+          vars:
+            installed: "{{ scoop_apps_dir.files | default([]) | map(attribute='path') | map('basename') | map('lower') | list }}"
+            wanted_fonts: "{{ nerd_fonts | map(attribute='scoop') | flatten | list }}"
+            missing_apps: "{{ scoop_packages | reject('in', installed) | list }}"
+            missing_fonts: >-
+              {{ wanted_fonts | zip(wanted_fonts | map('lower'))
+                 | rejectattr(1, 'in', installed)
+                 | map('first')
+                 | map('regex_replace', '^', 'nerd-fonts/') | list }}
+          ansible.builtin.set_fact:
+            scoop_missing: "{{ missing_apps + missing_fonts }}"
+            scoop_all_names: "{{ scoop_packages + wanted_fonts }}"
+
+        - name: Install missing scoop packages
+          ansible.builtin.command:
+            argv:
+              - powershell.exe
+              - -NoProfile
+              - -Command
+              - "& '{{ scoop_ps1 }}' install {{ scoop_missing | join(' ') }}"
+            chdir: /mnt/c
+          changed_when: true
+          when: scoop_missing | length > 0
+
+        # upgrading a running exe (e.g. zellij.exe) fails on windows because
+        # the exe is locked; quit it and rerun if that happens
+        - name: Upgrade scoop packages
+          ansible.builtin.command:
+            argv:
+              - powershell.exe
+              - -NoProfile
+              - -Command
+              - "& '{{ scoop_ps1 }}' update {{ scoop_all_names | join(' ') }}"
+            chdir: /mnt/c
+          register: scoop_upgrade
+          changed_when: "'Updating' in scoop_upgrade.stdout"
+          when: upgrade | bool
+
+        # windows-side wezterm reads this, which loads the config from WSL.
+        # no mode stanza; windows filesystem doesn't keep unix permissions
+        - name: Install the wezterm loader on windows # noqa: risky-file-permissions
+          ansible.builtin.copy:
+            src: "{{ dotfiles_dir }}/wezterm/.config/wezterm/windows-loader.lua"
+            dest: "{{ windows_profile.stdout }}/.wezterm.lua"
+            backup: true
+
+        # windows-native zellij reads its config straight from WSL, the way
+        # the wezterm loader does. its default config dir is a symlink to
+        # zellij/, as zellij's server looks for layouts there and ignores
+        # ZELLIJ_CONFIG_DIR. a junction can't point at WSL, so this needs a
+        # real symlink, and a UAC prompt to make it. whatever was there is
+        # kept as config.pre-link-<time>, and put back if linking fails
+        # SHELL=wsl.exe makes new zellij panes open WSL
+        - name: Point windows zellij at the config in WSL
+          when: (windows_profile.stdout ~ '/scoop/shims/zellij.exe') is exists
           block:
-            - name: Download neovim release
-              become: true
-              ansible.builtin.get_url:
-                url: "https://github.com/neovim/neovim/releases/download/{{ neovim_version }}/nvim-linux-x86_64.tar.gz"
-                dest: "{{ tmp.path }}/nvim.tar.gz"
-                mode: '0644'
+            - name: Find the windows path to the zellij config dir
+              ansible.builtin.command:
+                argv: [wslpath, -w, "{{ dotfiles_dir }}/zellij"]
+              register: zellij_config_win
+              changed_when: false
               check_mode: false
 
-            - name: Unarchive neovim
-              ansible.builtin.unarchive:
-                src: "{{ tmp.path }}/nvim.tar.gz"
-                dest: "{{ tmp.path }}"
-                remote_src: true
-              check_mode: false
+            # powershell 5 leaves the leading \\ off a UNC link's target and
+            # puts UNC\ there instead. [char]34 is a double quote, which
+            # wouldn't survive the trip through WSL
+            - name: Link the windows zellij config dir to WSL
+              ansible.builtin.command:
+                argv:
+                  - powershell.exe
+                  - -NoProfile
+                  - -Command
+                  - >-
+                    $ErrorActionPreference = 'Stop';
+                    $want = '{{ zellij_config_win.stdout | trim }}';
+                    $parent = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Zellij';
+                    $link = Join-Path $parent 'config';
+                    function Test-Link {
+                    $i = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue;
+                    ($null -ne $i) -and ($i.LinkType -eq 'SymbolicLink') -and
+                    ((@($i.Target)[0] -replace '^UNC\\', '\\') -eq $want) };
+                    if (Test-Link) { exit 0 };
+                    [void][IO.Directory]::CreateDirectory($parent);
+                    $old = $null;
+                    $there = Get-ChildItem -LiteralPath $parent -Force | Where-Object { $_.Name -eq 'config' };
+                    if ($there) {
+                    $old = $link + '.pre-link-' + (Get-Date -Format 'yyyyMMddHHmmss');
+                    [IO.Directory]::Move($link, $old) };
+                    try {
+                    $q = [char]34;
+                    $mk = '/d /s /c ' + $q + 'mklink /D ' + $q + $link + $q + ' ' + $q + $want + $q + $q;
+                    $p = Start-Process cmd.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList $mk;
+                    if ($p.ExitCode -ne 0) { throw ('mklink exited ' + $p.ExitCode) };
+                    if (-not (Test-Link)) { throw 'the link has the wrong target' };
+                    if (-not (Test-Path -LiteralPath (Join-Path $link 'config.kdl'))) { throw 'config.kdl is not readable through the link' };
+                    'changed'
+                    } catch {
+                    $i = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue;
+                    if ($i -and $i.LinkType) { $i.Delete() };
+                    if ($old) { [IO.Directory]::Move($old, $link) };
+                    [Console]::Error.WriteLine($_.ToString());
+                    exit 1 }
+                chdir: /mnt/c
+                # pass the $vars through to powershell untouched
+                expand_argument_vars: false
+              register: zellij_link
+              changed_when: "'changed' in zellij_link.stdout"
 
-            - name: Install neovim to /opt
-              become: true
+            # windows-side shim for EditScrollback: converts the Windows
+            # temp path to a WSL path and launches WSL nvim in-place.
+            # no mode stanza; windows filesystem doesn't keep unix permissions
+            - name: Install the zellij scrollback editor shim on windows # noqa: risky-file-permissions
               ansible.builtin.copy:
-                src: "{{ tmp.path }}/nvim-linux-x86_64/"
-                dest: "/opt/nvim"
-                mode: preserve
-                remote_src: true
+                src: zellij-nvim.cmd
+                dest: "{{ windows_profile.stdout }}/AppData/Roaming/Zellij/zellij-nvim.cmd"
 
-            - name: Symlink nvim binary to path
-              become: true
+            # how the config used to be found; either one would override the link.
+            # WSLENV forwards zellij's session vars bidirectionally (no /u or /w)
+            # so WSL panes see them and `zellij.exe action ...` called from WSL
+            # (e.g. smart-splits.nvim) knows which session/pane to target.
+            # EDITOR points windows zellij.exe's EditScrollback at WSL nvim
+            # (not in WSLENV, so WSL keeps its own EDITOR=nvim).
+            - name: Set SHELL, EDITOR, WSLENV and unset old zellij variables for the windows user
+              ansible.builtin.command:
+                argv:
+                  - powershell.exe
+                  - -NoProfile
+                  - -Command
+                  - >-
+                    if ([Environment]::GetEnvironmentVariable('SHELL', 'User') -ne 'wsl.exe') {
+                    [Environment]::SetEnvironmentVariable('SHELL', 'wsl.exe', 'User'); 'changed' }
+                    $editor = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Zellij\zellij-nvim.cmd';
+                    if ([Environment]::GetEnvironmentVariable('EDITOR', 'User') -ne $editor) {
+                    [Environment]::SetEnvironmentVariable('EDITOR', $editor, 'User'); 'changed' }
+                    foreach ($name in 'ZELLIJ_CONFIG_DIR', 'ZELLIJ_CONFIG_FILE') {
+                    if ($null -ne [Environment]::GetEnvironmentVariable($name, 'User')) {
+                    [Environment]::SetEnvironmentVariable($name, $null, 'User'); 'changed' } }
+                    $cur = [Environment]::GetEnvironmentVariable('WSLENV', 'User');
+                    $entries = @($cur -split ':' | Where-Object { $_ -ne '' -and $_ -notmatch '^ZELLIJ(_SESSION_NAME|_PANE_ID)?/u$' });
+                    $orig = $cur -split ':' | Where-Object { $_ -ne '' };
+                    foreach ($v in 'ZELLIJ', 'ZELLIJ_SESSION_NAME', 'ZELLIJ_PANE_ID') {
+                    if ($entries -notcontains $v) { $entries += $v } }
+                    if (($entries -join ':') -ne ($orig -join ':')) {
+                    [Environment]::SetEnvironmentVariable('WSLENV', ($entries -join ':'), 'User'); 'changed' }
+                chdir: /mnt/c
+                expand_argument_vars: false
+              register: zellij_env
+              changed_when: "'changed' in zellij_env.stdout"
+
+            # lets WSL tools (e.g. smart-splits.nvim) invoke `zellij action ...`
+            # points at apps/zellij/current directly to skip scoop's shim wrapper
+            - name: Link windows zellij.exe as ~/.local/bin/zellij
               ansible.builtin.file:
-                src: "/opt/nvim/bin/nvim"
-                dest: "/usr/local/bin/nvim"
+                src: "{{ windows_profile.stdout }}/scoop/apps/zellij/current/zellij.exe"
+                dest: "{{ ansible_facts.env.HOME }}/.local/bin/zellij"
                 state: link
                 force: true
 
-        - name: Update rust toolchain
+        # asked of windows rather than built from the profile path:
+        # Documents may be redirected into OneDrive
+        - name: Find the windows Documents and Startup folders
           ansible.builtin.command:
-            cmd: "{{ ansible_facts.env.HOME }}/.cargo/bin/rustup update"
-          register: rustup_update
-          changed_when: "'updated' in rustup_update.stdout"
-          when: upgrade | bool
-
-        - name: Install rustup components
-          ansible.builtin.command:
-            cmd: "{{ ansible_facts.env.HOME }}/.cargo/bin/rustup component add rust-analyzer rust-src"
-          register: rustup_components
-          changed_when: "'installing' in rustup_components.stderr"
-
-        # the project's own release binary where it publishes one, a source
-        # build where it doesn't. binstall skips what's already at that version
-        - name: Install rust tools
-          ansible.builtin.command:
-            cmd: >-
-              {{ ansible_facts.env.HOME }}/.cargo/bin/cargo binstall --no-confirm --locked
-              --strategies crate-meta-data,compile
-              {% for crate in cargo_packages + ([] if is_wsl else cargo_packages_native) %}{{ crate.name }}@{{ crate.version }} {% endfor %}
-          register: cargo_install
-          changed_when: >-
-            'Installing binaries' in cargo_install.stdout + cargo_install.stderr
-            or 'Installed package' in cargo_install.stdout + cargo_install.stderr
-
-        - name: Check for existing go
-          ansible.builtin.command: /usr/local/go/bin/go version
-          register: check_go
-          failed_when: false # go may not exist yet
+            argv:
+              - powershell.exe
+              - -NoProfile
+              - -Command
+              - "[Environment]::GetFolderPath('MyDocuments'); [Environment]::GetFolderPath('Startup')"
+            chdir: /mnt/c
+          register: windows_folders
           changed_when: false
+          check_mode: false
 
-        - name: Install or update go
-          when: check_go.rc != 0 or ('go' ~ go_version ~ ' ') not in check_go.stdout
+        - name: Note where the autohotkey scripts and startup shortcuts go
+          ansible.builtin.set_fact:
+            ahk_dir_win: "{{ windows_folders.stdout_lines[0] | trim }}\\AutoHotkey"
+            startup_win: "{{ windows_folders.stdout_lines[1] | trim }}"
+
+        - name: Convert those folders to WSL paths
+          ansible.builtin.command:
+            argv: [wslpath, -u, "{{ item }}"]
+          loop: ["{{ ahk_dir_win }}", "{{ startup_win }}"]
+          register: windows_folders_wsl
+          changed_when: false
+          check_mode: false
+
+        # not a stow package: windows can't follow a symlink into WSL.
+        # no mode stanza; windows filesystem doesn't keep unix permissions
+        - name: Copy the autohotkey scripts to windows # noqa: risky-file-permissions
+          ansible.builtin.copy:
+            src: "{{ dotfiles_dir }}/autohotkey/"
+            dest: "{{ windows_folders_wsl.results[0].stdout }}/"
+          notify: Restart the autohotkey scripts
+
+        # runs AutoHotkey64.exe directly, so the launcher doesn't ask
+        # whether a script is v1 or v2. updates an existing shortcut if its
+        # target changed (e.g. moving from chocolatey to scoop)
+        - name: Start the autohotkey scripts at login
+          ansible.builtin.command:
+            argv:
+              - powershell.exe
+              - -NoProfile
+              - -Command
+              - >-
+                $lnk = '{{ startup_win }}\{{ item | basename | splitext | first }}.lnk';
+                $target = '{{ autohotkey_exe }}';
+                $args_str = '"{{ ahk_dir_win }}\{{ item | basename }}"';
+                $wd = '{{ ahk_dir_win }}';
+                $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk);
+                if ((Test-Path -LiteralPath $lnk) -and $s.TargetPath -eq $target
+                -and $s.Arguments -eq $args_str -and $s.WorkingDirectory -eq $wd) { exit 0 };
+                $s.TargetPath = $target;
+                $s.Arguments = $args_str;
+                $s.WorkingDirectory = $wd;
+                $s.Save();
+                'changed'
+            chdir: /mnt/c
+            expand_argument_vars: false
+          register: ahk_shortcut
+          changed_when: "'changed' in ahk_shortcut.stdout"
+          loop: "{{ query('fileglob', dotfiles_dir ~ '/autohotkey/*.ahk') }}"
+          loop_control:
+            label: "{{ item | basename }}"
+
+    # after the scoop block so ~/.local/bin/zellij exists on WSL too, and
+    # after mise for the rest.
+    # stripping \r keeps output from Windows binaries (zellij.exe) valid in bash/fish.
+    - name: Generate bash completions
+      ansible.builtin.command: "{{ item.cmd }}"
+      environment:
+        PATH: "{{ tool_path }}"
+      loop: "{{ bash_completions }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: completions
+      changed_when: false
+      check_mode: false
+
+    - name: Install bash completions
+      ansible.builtin.copy:
+        content: "{{ item.stdout | replace('\r', '') }}\n"
+        dest: "{{ ansible_facts.env.HOME }}/.local/share/bash-completion/completions/{{ item.item.name }}"
+        mode: '0644'
+      loop: "{{ completions.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Ensure fish completion directory exists
+      ansible.builtin.file:
+        path: "{{ ansible_facts.env.HOME }}/.config/fish/completions"
+        state: directory
+        mode: '0755'
+
+    - name: Generate fish completions
+      ansible.builtin.command: "{{ item.cmd }}"
+      environment:
+        PATH: "{{ tool_path }}"
+      loop: "{{ fish_completions }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: fish_completions_out
+      changed_when: false
+      check_mode: false
+
+    - name: Install fish completions
+      ansible.builtin.copy:
+        content: "{{ item.stdout | replace('\r', '') }}\n"
+        dest: "{{ ansible_facts.env.HOME }}/.config/fish/completions/{{ item.item.name }}.fish"
+        mode: '0644'
+      loop: "{{ fish_completions_out.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # discord listens on a windows named pipe, which nvim's cord plugin
+    # can't open from WSL. config/discord.lua bridges to it with socat and
+    # this relay
+    - name: Set up discord presence for neovim
+      when: is_wsl
+      block:
+        - name: Look for discord on windows
+          ansible.builtin.find:
+            paths: "{{ windows_profile.stdout }}/AppData/Local"
+            patterns: [Discord, DiscordPTB, DiscordCanary]
+            file_type: directory
+          register: discord_installs
+
+        - name: Install npiperelay
+          when: discord_installs.matched > 0
           block:
-            - name: Download go release
-              ansible.builtin.get_url:
-                url: "https://go.dev/dl/go{{ go_version }}.linux-amd64.tar.gz"
-                dest: "{{ tmp.path }}/go.tar.gz"
-                mode: '0644'
-              check_mode: false
-
-            - name: Remove previous go install
-              become: true
+            - name: Ensure cord's bin directory exists
               ansible.builtin.file:
-                path: /usr/local/go
-                state: absent
-
-            - name: Unarchive go to /usr/local
-              become: true
-              ansible.builtin.unarchive:
-                src: "{{ tmp.path }}/go.tar.gz"
-                dest: /usr/local
-                remote_src: true
-
-        - name: Ensure ~/.local/bin exists
-          ansible.builtin.file:
-            path: "{{ ansible_facts.env.HOME }}/.local/bin"
-            state: directory
-            mode: '0755'
-
-        - name: Check downloaded tools
-          ansible.builtin.command: >-
-            {{ ansible_facts.env.HOME }}/.local/bin/{{ item.name }}
-            {{ item.version_flag | default('--version') }}
-          loop: "{{ release_binaries }}"
-          loop_control:
-            label: "{{ item.name }}"
-          register: check_binaries
-          failed_when: false # they may not exist yet
-          changed_when: false
-          check_mode: false
-
-        - name: Install or update downloaded tools (archives)
-          ansible.builtin.unarchive:
-            src: "{{ item.item.url }}"
-            dest: "{{ ansible_facts.env.HOME }}/.local/bin"
-            remote_src: true
-            include: ["{{ item.item.name }}"]
-          loop: "{{ check_binaries.results }}"
-          loop_control:
-            label: "{{ item.item.name }}"
-          when:
-            - item.item.url is search('\\.(tar\\.gz|zip)$')
-            - item.rc != 0 or item.item.version | regex_replace('^v', '') not in item.stdout
-
-        - name: Install or update downloaded tools (single files)
-          ansible.builtin.get_url:
-            url: "{{ item.item.url }}"
-            dest: "{{ ansible_facts.env.HOME }}/.local/bin/{{ item.item.name }}"
-            mode: '0755'
-            force: true
-          loop: "{{ check_binaries.results }}"
-          loop_control:
-            label: "{{ item.item.name }}"
-          when:
-            - item.item.url is not search('\\.(tar\\.gz|zip)$')
-            - item.rc != 0 or item.item.version | regex_replace('^v', '') not in item.stdout
-
-        # WSL has no linux notification service, so tools that call notify-send
-        # (tmux's pomodoro timer) get a script that shows a windows toast
-        - name: Install the notify-send shim
-          ansible.builtin.copy:
-            src: notify-send
-            dest: "{{ ansible_facts.env.HOME }}/.local/bin/notify-send"
-            mode: '0755'
-          when: is_wsl
-
-        # node comes from fnm (installed above) rather than a system
-        # package. picks up the newest release of node_version on every run
-        - name: Install Node.js
-          ansible.builtin.command:
-            cmd: "{{ ansible_facts.env.HOME }}/.local/bin/fnm install {{ node_version }}"
-          register: fnm_node
-          changed_when: "'already installed' not in fnm_node.stdout + fnm_node.stderr"
-
-        - name: Make it the default node
-          ansible.builtin.command:
-            cmd: "{{ ansible_facts.env.HOME }}/.local/bin/fnm default {{ node_version }}"
-          changed_when: false
-
-        - name: List global npm packages
-          ansible.builtin.command:
-            cmd: npm ls -g --depth=0 --json
-          environment:
-            PATH: "{{ node_bin }}:{{ ansible_facts.env.PATH }}"
-          register: npm_global
-          changed_when: false
-          check_mode: false
-
-        # only the missing ones, or all of them (npm brings each to its latest) on --upgrade
-        - name: Install global npm packages
-          vars:
-            wanted: "{{ npm_packages + (npm_packages_wsl if is_wsl else []) }}"
-            installed: "{{ (npm_global.stdout | from_json).dependencies | default({}) | list }}"
-            targets: "{{ wanted if upgrade | bool else wanted | difference(installed) }}"
-          ansible.builtin.command:
-            argv: "{{ ['npm', 'install', '-g'] + targets }}"
-          environment:
-            PATH: "{{ node_bin }}:{{ ansible_facts.env.PATH }}"
-          changed_when: true
-          when: targets | length > 0
-
-        - name: Download the tldr pages
-          ansible.builtin.command:
-            cmd: "{{ ansible_facts.env.HOME }}/.local/bin/tldr --update"
-            creates: "{{ ansible_facts.env.HOME }}/.cache/tealdeer"
-
-        # apt's rclone is years behind; this is rclone's own package, which
-        # replaces apt's in place
-        - name: Check for existing rclone
-          ansible.builtin.command: rclone version
-          register: check_rclone
-          failed_when: false # rclone may not exist yet
-          changed_when: false
-          check_mode: false
-
-        - name: Install or update rclone
-          become: true
-          ansible.builtin.apt:
-            deb: "https://github.com/rclone/rclone/releases/download/{{ rclone_version }}/rclone-{{ rclone_version }}-linux-amd64.deb"
-          when: check_rclone.rc != 0 or check_rclone.stdout_lines[0] != 'rclone ' ~ rclone_version
-
-        # keyed on uv's own tool directory; --force, so a copy that pipx
-        # linked into ~/.local/bin earlier gets taken over
-        # uv prefers any python it has downloaded for a project, however old
-        - name: Check the distro python version
-          ansible.builtin.command:
-            cmd: /usr/bin/python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])'
-          register: system_python
-          changed_when: false
-          check_mode: false
-
-        # keyed on the site-packages dir for that python, so a release upgrade
-        # that moves python3 on rebuilds venvs whose packages it can't see
-        - name: Install python tools with uv
-          ansible.builtin.command:
-            cmd: "{{ ansible_facts.env.HOME }}/.cargo/bin/uv tool install --force --reinstall --python /usr/bin/python3 {{ item }}"
-            creates: "{{ ansible_facts.env.HOME }}/.local/share/uv/tools/{{ item }}/lib/python{{ system_python.stdout }}"
-          loop: "{{ uv_tools }}"
-
-        - name: Upgrade uv tools
-          ansible.builtin.command:
-            cmd: "{{ ansible_facts.env.HOME }}/.cargo/bin/uv tool upgrade {{ item }}"
-          loop: "{{ uv_tools }}"
-          register: uv_upgrade
-          changed_when: "'Nothing to upgrade' not in uv_upgrade.stdout + uv_upgrade.stderr"
-          when: upgrade | bool
-
-        # mason's nginx-language-server needs python <3.14, newer than the
-        # distro's; mason falls back to a versioned python3.X on PATH, and uv
-        # links one into ~/.local/bin (on nvim_install_path)
-        - name: Install python 3.13 for mason
-          ansible.builtin.command:
-            cmd: "{{ ansible_facts.env.HOME }}/.cargo/bin/uv python install 3.13"
-            creates: "{{ ansible_facts.env.HOME }}/.local/bin/python3.13"
-
-        - name: Set fish as the default login shell
-          become: true
-          ansible.builtin.user:
-            name: "{{ lookup('env', 'USER') }}"
-            shell: /usr/bin/fish
-
-        - name: Install composer
-          become: true
-          ansible.builtin.get_url:
-            url: https://getcomposer.org/download/latest-stable/composer.phar
-            dest: /usr/local/bin/composer
-            mode: '0755'
-            force: "{{ upgrade | bool }}"
-
-        - name: Install windows apps and nerd fonts with scoop
-          when: is_wsl
-          block:
-            # scoop installs in user space (%USERPROFILE%\scoop) with no UAC.
-            # called via its full shim path so it works before WSL restarts to
-            # pick up the updated windows PATH
-            - name: Note scoop paths on windows
-              ansible.builtin.set_fact:
-                scoop_ps1: "{{ windows_profile_raw.stdout | trim }}\\scoop\\shims\\scoop.ps1"
-                autohotkey_exe: "{{ windows_profile_raw.stdout | trim }}\\scoop\\apps\\autohotkey\\current\\v2\\AutoHotkey64.exe"
-
-            - name: Install scoop
-              ansible.builtin.command:
-                argv:
-                  - powershell.exe
-                  - -NoProfile
-                  - -Command
-                  - >-
-                    Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force;
-                    Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
-                chdir: /mnt/c
-                creates: "{{ windows_profile.stdout }}/scoop/shims/scoop.ps1"
-
-            # git lives in scoop's default main bucket and is required before
-            # scoop can add or update other buckets
-            - name: Install git for scoop
-              ansible.builtin.command:
-                argv:
-                  - powershell.exe
-                  - -NoProfile
-                  - -Command
-                  - "& '{{ scoop_ps1 }}' install git"
-                chdir: /mnt/c
-                creates: "{{ windows_profile.stdout }}/scoop/apps/git/current"
-
-            - name: Add scoop buckets
-              ansible.builtin.command:
-                argv:
-                  - powershell.exe
-                  - -NoProfile
-                  - -Command
-                  - "& '{{ scoop_ps1 }}' bucket add {{ item }}"
-                chdir: /mnt/c
-                creates: "{{ windows_profile.stdout }}/scoop/buckets/{{ item }}"
-              loop: "{{ scoop_buckets }}"
-
-            - name: Update scoop buckets
-              ansible.builtin.command:
-                argv:
-                  - powershell.exe
-                  - -NoProfile
-                  - -Command
-                  - "& '{{ scoop_ps1 }}' update"
-                chdir: /mnt/c
-              register: scoop_self_update
-              changed_when: "'Updated' in scoop_self_update.stdout"
-              when: upgrade | bool
-
-            - name: List installed scoop packages
-              ansible.builtin.find:
-                paths: "{{ windows_profile.stdout }}/scoop/apps"
-                file_type: directory
-                depth: 1
-              register: scoop_apps_dir
-              check_mode: false
-              when: (windows_profile.stdout ~ '/scoop/apps') is exists
-
-            - name: Work out what scoop needs to install
-              vars:
-                installed: "{{ scoop_apps_dir.files | default([]) | map(attribute='path') | map('basename') | map('lower') | list }}"
-                wanted_fonts: "{{ nerd_fonts | map(attribute='scoop') | flatten | list }}"
-                missing_apps: "{{ scoop_packages | reject('in', installed) | list }}"
-                missing_fonts: >-
-                  {{ wanted_fonts | zip(wanted_fonts | map('lower'))
-                     | rejectattr(1, 'in', installed)
-                     | map('first')
-                     | map('regex_replace', '^', 'nerd-fonts/') | list }}
-              ansible.builtin.set_fact:
-                scoop_missing: "{{ missing_apps + missing_fonts }}"
-                scoop_all_names: "{{ scoop_packages + wanted_fonts }}"
-
-            - name: Install missing scoop packages
-              ansible.builtin.command:
-                argv:
-                  - powershell.exe
-                  - -NoProfile
-                  - -Command
-                  - "& '{{ scoop_ps1 }}' install {{ scoop_missing | join(' ') }}"
-                chdir: /mnt/c
-              changed_when: true
-              when: scoop_missing | length > 0
-
-            # upgrading a running exe (e.g. zellij.exe) fails on windows because
-            # the exe is locked; quit it and rerun if that happens
-            - name: Upgrade scoop packages
-              ansible.builtin.command:
-                argv:
-                  - powershell.exe
-                  - -NoProfile
-                  - -Command
-                  - "& '{{ scoop_ps1 }}' update {{ scoop_all_names | join(' ') }}"
-                chdir: /mnt/c
-              register: scoop_upgrade
-              changed_when: "'Updating' in scoop_upgrade.stdout"
-              when: upgrade | bool
-
-            # windows-side wezterm reads this, which loads the config from WSL.
-            # no mode stanza; windows filesystem doesn't keep unix permissions
-            - name: Install the wezterm loader on windows # noqa: risky-file-permissions
-              ansible.builtin.copy:
-                src: "{{ dotfiles_dir }}/wezterm/.config/wezterm/windows-loader.lua"
-                dest: "{{ windows_profile.stdout }}/.wezterm.lua"
-                backup: true
-
-            # windows-native zellij reads its config straight from WSL, the way
-            # the wezterm loader does. its default config dir is a symlink to
-            # zellij/, as zellij's server looks for layouts there and ignores
-            # ZELLIJ_CONFIG_DIR. a junction can't point at WSL, so this needs a
-            # real symlink, and a UAC prompt to make it. whatever was there is
-            # kept as config.pre-link-<time>, and put back if linking fails
-            # SHELL=wsl.exe makes new zellij panes open WSL
-            - name: Point windows zellij at the config in WSL
-              when: (windows_profile.stdout ~ '/scoop/shims/zellij.exe') is exists
-              block:
-                - name: Find the windows path to the zellij config dir
-                  ansible.builtin.command:
-                    argv: [wslpath, -w, "{{ dotfiles_dir }}/zellij"]
-                  register: zellij_config_win
-                  changed_when: false
-                  check_mode: false
-
-                # powershell 5 leaves the leading \\ off a UNC link's target and
-                # puts UNC\ there instead. [char]34 is a double quote, which
-                # wouldn't survive the trip through WSL
-                - name: Link the windows zellij config dir to WSL
-                  ansible.builtin.command:
-                    argv:
-                      - powershell.exe
-                      - -NoProfile
-                      - -Command
-                      - >-
-                        $ErrorActionPreference = 'Stop';
-                        $want = '{{ zellij_config_win.stdout | trim }}';
-                        $parent = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Zellij';
-                        $link = Join-Path $parent 'config';
-                        function Test-Link {
-                        $i = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue;
-                        ($null -ne $i) -and ($i.LinkType -eq 'SymbolicLink') -and
-                        ((@($i.Target)[0] -replace '^UNC\\', '\\') -eq $want) };
-                        if (Test-Link) { exit 0 };
-                        [void][IO.Directory]::CreateDirectory($parent);
-                        $old = $null;
-                        $there = Get-ChildItem -LiteralPath $parent -Force | Where-Object { $_.Name -eq 'config' };
-                        if ($there) {
-                        $old = $link + '.pre-link-' + (Get-Date -Format 'yyyyMMddHHmmss');
-                        [IO.Directory]::Move($link, $old) };
-                        try {
-                        $q = [char]34;
-                        $mk = '/d /s /c ' + $q + 'mklink /D ' + $q + $link + $q + ' ' + $q + $want + $q + $q;
-                        $p = Start-Process cmd.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList $mk;
-                        if ($p.ExitCode -ne 0) { throw ('mklink exited ' + $p.ExitCode) };
-                        if (-not (Test-Link)) { throw 'the link has the wrong target' };
-                        if (-not (Test-Path -LiteralPath (Join-Path $link 'config.kdl'))) { throw 'config.kdl is not readable through the link' };
-                        'changed'
-                        } catch {
-                        $i = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue;
-                        if ($i -and $i.LinkType) { $i.Delete() };
-                        if ($old) { [IO.Directory]::Move($old, $link) };
-                        [Console]::Error.WriteLine($_.ToString());
-                        exit 1 }
-                    chdir: /mnt/c
-                    # pass the $vars through to powershell untouched
-                    expand_argument_vars: false
-                  register: zellij_link
-                  changed_when: "'changed' in zellij_link.stdout"
-
-                # windows-side shim for EditScrollback: converts the Windows
-                # temp path to a WSL path and launches WSL nvim in-place.
-                # no mode stanza; windows filesystem doesn't keep unix permissions
-                - name: Install the zellij scrollback editor shim on windows # noqa: risky-file-permissions
-                  ansible.builtin.copy:
-                    src: zellij-nvim.cmd
-                    dest: "{{ windows_profile.stdout }}/AppData/Roaming/Zellij/zellij-nvim.cmd"
-
-                # how the config used to be found; either one would override the link.
-                # WSLENV forwards zellij's session vars bidirectionally (no /u or /w)
-                # so WSL panes see them and `zellij.exe action ...` called from WSL
-                # (e.g. smart-splits.nvim) knows which session/pane to target.
-                # EDITOR points windows zellij.exe's EditScrollback at WSL nvim
-                # (not in WSLENV, so WSL keeps its own EDITOR=nvim).
-                - name: Set SHELL, EDITOR, WSLENV and unset old zellij variables for the windows user
-                  ansible.builtin.command:
-                    argv:
-                      - powershell.exe
-                      - -NoProfile
-                      - -Command
-                      - >-
-                        if ([Environment]::GetEnvironmentVariable('SHELL', 'User') -ne 'wsl.exe') {
-                        [Environment]::SetEnvironmentVariable('SHELL', 'wsl.exe', 'User'); 'changed' }
-                        $editor = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Zellij\zellij-nvim.cmd';
-                        if ([Environment]::GetEnvironmentVariable('EDITOR', 'User') -ne $editor) {
-                        [Environment]::SetEnvironmentVariable('EDITOR', $editor, 'User'); 'changed' }
-                        foreach ($name in 'ZELLIJ_CONFIG_DIR', 'ZELLIJ_CONFIG_FILE') {
-                        if ($null -ne [Environment]::GetEnvironmentVariable($name, 'User')) {
-                        [Environment]::SetEnvironmentVariable($name, $null, 'User'); 'changed' } }
-                        $cur = [Environment]::GetEnvironmentVariable('WSLENV', 'User');
-                        $entries = @($cur -split ':' | Where-Object { $_ -ne '' -and $_ -notmatch '^ZELLIJ(_SESSION_NAME|_PANE_ID)?/u$' });
-                        $orig = $cur -split ':' | Where-Object { $_ -ne '' };
-                        foreach ($v in 'ZELLIJ', 'ZELLIJ_SESSION_NAME', 'ZELLIJ_PANE_ID') {
-                        if ($entries -notcontains $v) { $entries += $v } }
-                        if (($entries -join ':') -ne ($orig -join ':')) {
-                        [Environment]::SetEnvironmentVariable('WSLENV', ($entries -join ':'), 'User'); 'changed' }
-                    chdir: /mnt/c
-                    expand_argument_vars: false
-                  register: zellij_env
-                  changed_when: "'changed' in zellij_env.stdout"
-
-                # lets WSL tools (e.g. smart-splits.nvim) invoke `zellij action ...`
-                # points at apps/zellij/current directly to skip scoop's shim wrapper
-                - name: Link windows zellij.exe as ~/.local/bin/zellij
-                  ansible.builtin.file:
-                    src: "{{ windows_profile.stdout }}/scoop/apps/zellij/current/zellij.exe"
-                    dest: "{{ ansible_facts.env.HOME }}/.local/bin/zellij"
-                    state: link
-                    force: true
-
-            # asked of windows rather than built from the profile path:
-            # Documents may be redirected into OneDrive
-            - name: Find the windows Documents and Startup folders
-              ansible.builtin.command:
-                argv:
-                  - powershell.exe
-                  - -NoProfile
-                  - -Command
-                  - "[Environment]::GetFolderPath('MyDocuments'); [Environment]::GetFolderPath('Startup')"
-                chdir: /mnt/c
-              register: windows_folders
-              changed_when: false
-              check_mode: false
-
-            - name: Note where the autohotkey scripts and startup shortcuts go
-              ansible.builtin.set_fact:
-                ahk_dir_win: "{{ windows_folders.stdout_lines[0] | trim }}\\AutoHotkey"
-                startup_win: "{{ windows_folders.stdout_lines[1] | trim }}"
-
-            - name: Convert those folders to WSL paths
-              ansible.builtin.command:
-                argv: [wslpath, -u, "{{ item }}"]
-              loop: ["{{ ahk_dir_win }}", "{{ startup_win }}"]
-              register: windows_folders_wsl
-              changed_when: false
-              check_mode: false
-
-            # not a stow package: windows can't follow a symlink into WSL.
-            # no mode stanza; windows filesystem doesn't keep unix permissions
-            - name: Copy the autohotkey scripts to windows # noqa: risky-file-permissions
-              ansible.builtin.copy:
-                src: "{{ dotfiles_dir }}/autohotkey/"
-                dest: "{{ windows_folders_wsl.results[0].stdout }}/"
-              notify: Restart the autohotkey scripts
-
-            # runs AutoHotkey64.exe directly, so the launcher doesn't ask
-            # whether a script is v1 or v2. updates an existing shortcut if its
-            # target changed (e.g. moving from chocolatey to scoop)
-            - name: Start the autohotkey scripts at login
-              ansible.builtin.command:
-                argv:
-                  - powershell.exe
-                  - -NoProfile
-                  - -Command
-                  - >-
-                    $lnk = '{{ startup_win }}\{{ item | basename | splitext | first }}.lnk';
-                    $target = '{{ autohotkey_exe }}';
-                    $args_str = '"{{ ahk_dir_win }}\{{ item | basename }}"';
-                    $wd = '{{ ahk_dir_win }}';
-                    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk);
-                    if ((Test-Path -LiteralPath $lnk) -and $s.TargetPath -eq $target
-                    -and $s.Arguments -eq $args_str -and $s.WorkingDirectory -eq $wd) { exit 0 };
-                    $s.TargetPath = $target;
-                    $s.Arguments = $args_str;
-                    $s.WorkingDirectory = $wd;
-                    $s.Save();
-                    'changed'
-                chdir: /mnt/c
-                expand_argument_vars: false
-              register: ahk_shortcut
-              changed_when: "'changed' in ahk_shortcut.stdout"
-              loop: "{{ query('fileglob', dotfiles_dir ~ '/autohotkey/*.ahk') }}"
-              loop_control:
-                label: "{{ item | basename }}"
-
-        # after the scoop block so ~/.local/bin/zellij exists on WSL too.
-        # stripping \r keeps output from Windows binaries (zellij.exe) valid in bash/fish.
-        - name: Ensure bash completion directory exists
-          ansible.builtin.file:
-            path: "{{ ansible_facts.env.HOME }}/.local/share/bash-completion/completions"
-            state: directory
-            mode: '0755'
-
-        - name: Generate bash completions
-          ansible.builtin.command: "{{ item.cmd }}"
-          environment:
-            PATH: "{{ ansible_facts.env.HOME }}/.cargo/bin:{{ ansible_facts.env.HOME }}/.local/bin:{{ ansible_facts.env.PATH }}"
-          loop: "{{ bash_completions }}"
-          loop_control:
-            label: "{{ item.name }}"
-          register: completions
-          changed_when: false
-          check_mode: false
-
-        - name: Install bash completions
-          ansible.builtin.copy:
-            content: "{{ item.stdout | replace('\r', '') }}\n"
-            dest: "{{ ansible_facts.env.HOME }}/.local/share/bash-completion/completions/{{ item.item.name }}"
-            mode: '0644'
-          loop: "{{ completions.results }}"
-          loop_control:
-            label: "{{ item.item.name }}"
-
-        - name: Ensure fish completion directory exists
-          ansible.builtin.file:
-            path: "{{ ansible_facts.env.HOME }}/.config/fish/completions"
-            state: directory
-            mode: '0755'
-
-        - name: Generate fish completions
-          ansible.builtin.command: "{{ item.cmd }}"
-          environment:
-            PATH: "{{ ansible_facts.env.HOME }}/.cargo/bin:{{ ansible_facts.env.HOME }}/.local/bin:{{ ansible_facts.env.PATH }}"
-          loop: "{{ fish_completions }}"
-          loop_control:
-            label: "{{ item.name }}"
-          register: fish_completions_out
-          changed_when: false
-          check_mode: false
-
-        - name: Install fish completions
-          ansible.builtin.copy:
-            content: "{{ item.stdout | replace('\r', '') }}\n"
-            dest: "{{ ansible_facts.env.HOME }}/.config/fish/completions/{{ item.item.name }}.fish"
-            mode: '0644'
-          loop: "{{ fish_completions_out.results }}"
-          loop_control:
-            label: "{{ item.item.name }}"
-
-        # discord listens on a windows named pipe, which nvim's cord plugin
-        # can't open from WSL. config/discord.lua bridges to it with socat and
-        # this relay
-        - name: Set up discord presence for neovim
-          when: is_wsl
-          block:
-            - name: Look for discord on windows
-              ansible.builtin.find:
-                paths: "{{ windows_profile.stdout }}/AppData/Local"
-                patterns: [Discord, DiscordPTB, DiscordCanary]
-                file_type: directory
-              register: discord_installs
-
-            - name: Install npiperelay
-              when: discord_installs.matched > 0
-              block:
-                - name: Ensure cord's bin directory exists
-                  ansible.builtin.file:
-                    path: "{{ ansible_facts.env.HOME }}/.local/share/nvim/cord/bin"
-                    state: directory
-                    mode: '0755'
-
-                # it has no --version to compare against, so the pin only
-                # applies where it isn't installed yet
-                - name: Download npiperelay
-                  ansible.builtin.unarchive:
-                    src: "https://github.com/jstarks/npiperelay/releases/download/{{ npiperelay_version }}/npiperelay_windows_amd64.zip"
-                    dest: "{{ ansible_facts.env.HOME }}/.local/share/nvim/cord/bin"
-                    remote_src: true
-                    include: [npiperelay.exe]
-                    mode: '0755'
-                    creates: "{{ ansible_facts.env.HOME }}/.local/share/nvim/cord/bin/npiperelay.exe"
-
-        - name: Install nerd fonts on linux
-          when: not is_wsl
-          block:
-            - name: Create font directories
-              ansible.builtin.file:
-                path: "{{ ansible_facts.env.HOME }}/.local/share/fonts/{{ item.release }}"
+                path: "{{ ansible_facts.env.HOME }}/.local/share/nvim/cord/bin"
                 state: directory
                 mode: '0755'
-              loop: "{{ nerd_fonts }}"
-              loop_control:
-                label: "{{ item.release }}"
 
-            # every nerd-fonts archive ships a README.md, used as the "done" marker
-            - name: Download and unpack fonts
+            # it has no --version to compare against, so the pin only
+            # applies where it isn't installed yet
+            - name: Download npiperelay
               ansible.builtin.unarchive:
-                src: "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/{{ item.release }}.zip"
-                dest: "{{ ansible_facts.env.HOME }}/.local/share/fonts/{{ item.release }}"
+                src: "https://github.com/jstarks/npiperelay/releases/download/{{ npiperelay_version }}/npiperelay_windows_amd64.zip"
+                dest: "{{ ansible_facts.env.HOME }}/.local/share/nvim/cord/bin"
                 remote_src: true
-                creates: "{{ omit if upgrade | bool else ansible_facts.env.HOME ~ '/.local/share/fonts/' ~ item.release ~ '/README.md' }}"
-              loop: "{{ nerd_fonts }}"
-              loop_control:
-                label: "{{ item.release }}"
-              notify: Refresh the font cache
+                include: [npiperelay.exe]
+                mode: '0755'
+                creates: "{{ ansible_facts.env.HOME }}/.local/share/nvim/cord/bin/npiperelay.exe"
 
-        - name: Install tmux plugin manager
-          ansible.builtin.git:
-            repo: https://github.com/tmux-plugins/tpm
-            dest: "{{ ansible_facts.env.HOME }}/.tmux/plugins/tpm"
-            version: master
-            update: "{{ upgrade | bool }}"
+    - name: Install nerd fonts on linux
+      when: not is_wsl
+      block:
+        - name: Create font directories
+          ansible.builtin.file:
+            path: "{{ ansible_facts.env.HOME }}/.local/share/fonts/{{ item.release }}"
+            state: directory
+            mode: '0755'
+          loop: "{{ nerd_fonts }}"
+          loop_control:
+            label: "{{ item.release }}"
 
-        - name: Install Docker Engine
-          become: true
-          block:
-            - name: Install Docker packages
-              ansible.builtin.apt:
-                name:
-                  - docker-ce
-                  - docker-ce-cli
-                  - containerd.io
-                  - docker-buildx-plugin
-                  - docker-compose-plugin
-                state: "{{ 'latest' if upgrade | bool else 'present' }}"
+        # every nerd-fonts archive ships a README.md, used as the "done" marker
+        - name: Download and unpack fonts
+          ansible.builtin.unarchive:
+            src: "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/{{ item.release }}.zip"
+            dest: "{{ ansible_facts.env.HOME }}/.local/share/fonts/{{ item.release }}"
+            remote_src: true
+            creates: "{{ omit if upgrade | bool else ansible_facts.env.HOME ~ '/.local/share/fonts/' ~ item.release ~ '/README.md' }}"
+          loop: "{{ nerd_fonts }}"
+          loop_control:
+            label: "{{ item.release }}"
+          notify: Refresh the font cache
 
-            - name: Add current user to docker group
-              ansible.builtin.user:
-                name: "{{ lookup('env', 'USER') }}"
-                groups: docker
-                append: true
+    - name: Install tmux plugin manager
+      ansible.builtin.git:
+        repo: https://github.com/tmux-plugins/tpm
+        dest: "{{ ansible_facts.env.HOME }}/.tmux/plugins/tpm"
+        version: master
+        update: "{{ upgrade | bool }}"
 
-            - name: Ensure Docker service is started
-              ansible.builtin.service:
-                name: docker
-                state: started
-                enabled: true
-
-        - name: Add current user to incus-admin group
-          become: true
+    # the packages come with the system packages above
+    - name: Set up Docker
+      become: true
+      block:
+        - name: Add current user to docker group
           ansible.builtin.user:
             name: "{{ lookup('env', 'USER') }}"
-            groups: incus-admin
+            groups: docker
             append: true
 
-        # a real directory, so stow links the theme file into it rather than
-        # linking ~/.config/btop itself (btop would then write its config and
-        # log into this repo)
-        - name: Ensure btop theme directory exists
-          ansible.builtin.file:
-            path: "{{ ansible_facts.env.HOME }}/.config/btop/themes"
-            state: directory
-            mode: '0755'
+        - name: Ensure Docker service is started
+          ansible.builtin.service:
+            name: docker
+            state: started
+            enabled: true
 
-        # same reason as btop: fish writes fish_variables into ~/.config/fish
-        - name: Ensure fish conf.d directory exists
-          ansible.builtin.file:
-            path: "{{ ansible_facts.env.HOME }}/.config/fish/conf.d"
-            state: directory
-            mode: '0755'
+    - name: Add current user to incus-admin group
+      become: true
+      ansible.builtin.user:
+        name: "{{ lookup('env', 'USER') }}"
+        groups: incus-admin
+        append: true
 
-        # same reason as btop: gh keeps its login token in this directory
-        - name: Ensure gh config directory exists
-          ansible.builtin.file:
-            path: "{{ ansible_facts.env.HOME }}/.config/gh"
-            state: directory
-            mode: '0755'
+    # ubuntu's package starts it; arch's leaves that to you
+    - name: Start incus when it's first used
+      become: true
+      ansible.builtin.systemd_service:
+        name: incus.socket
+        state: started
+        enabled: true
+      when: is_arch
 
-        # a real directory, so stow links ignore itself. if stow linked the whole
-        # directory, the backup below would rename this repo's copy of ignore
-        - name: Check whether the git config directory is a link
-          ansible.builtin.stat:
-            path: "{{ ansible_facts.env.HOME }}/.config/git"
-            follow: false
-          register: git_config_dir
+    # needs the config stowed above, plus node (npm servers), go (gopls) and
+    # python3-venv (python servers) from earlier tasks. plugins go to the
+    # versions in lazy-lock.json; --upgrade updates them and rewrites the lockfile
+    #
+    # both nvim tasks run under coreutils timeout so a hung nvim gets killed
+    # (exit 124) instead of stalling the run. ansible's own task timeout gives
+    # up on the task but can leave nvim running behind it
+    - name: Install neovim plugins
+      ansible.builtin.command:
+        argv:
+          - timeout
+          - --kill-after=30s
+          - 15m
+          - nvim
+          - --headless
+          - -c
+          - "lua require('config.bootstrap').plugins({ upgrade = {{ upgrade | bool | lower }} })"
+      environment:
+        PATH: "{{ tool_path }}"
+      register: nvim_plugins
+      changed_when: "'bootstrap: plugins changed 0' not in nvim_plugins.stdout"
 
-        - name: Remove the git config directory link
-          ansible.builtin.file:
-            path: "{{ ansible_facts.env.HOME }}/.config/git"
-            state: absent
-          when: git_config_dir.stat.islnk | default(false)
+    # language servers, debug adapters and treesitter parsers listed in
+    # nvim/.config/nvim/lua/config/tools.lua; only missing ones are installed.
+    # 40m: a fresh machine installs everything, and bootstrap.lua itself waits
+    # up to 10m each for mason, the parsers and (on --upgrade) parser updates
+    - name: Install neovim language servers and parsers
+      ansible.builtin.command:
+        argv:
+          - timeout
+          - --kill-after=30s
+          - 40m
+          - nvim
+          - --headless
+          - -c
+          - "lua require('config.bootstrap').run({ upgrade = {{ upgrade | bool | lower }} })"
+      environment:
+        PATH: "{{ tool_path }}"
+      register: nvim_bootstrap
+      changed_when: "'bootstrap: installed 0' not in nvim_bootstrap.stdout"
 
-        - name: Ensure git config directory exists
-          ansible.builtin.file:
-            path: "{{ ansible_facts.env.HOME }}/.config/git"
-            state: directory
-            mode: '0755'
+    # btop saves its settings back to btop.conf on exit, so only this one
+    # line is managed; btop fills in the rest
+    - name: Select the btop theme
+      ansible.builtin.lineinfile:
+        path: "{{ ansible_facts.env.HOME }}/.config/btop/btop.conf"
+        regexp: '^color_theme\s*='
+        line: 'color_theme = "catppuccin_macchiato"'
+        create: true
+        mode: '0644'
 
-        - name: Check for existing configs that would conflict with stow
-          ansible.builtin.stat:
-            path: "{{ item }}"
-            follow: false
-          loop:
-            - "{{ ansible_facts.env.HOME }}/.bashrc"
-            - "{{ ansible_facts.env.HOME }}/.bash_aliases"
-            - "{{ ansible_facts.env.HOME }}/.inputrc"
-            - "{{ ansible_facts.env.HOME }}/.local/bin/issue-branch"
-            - "{{ ansible_facts.env.HOME }}/.gitconfig"
-            - "{{ ansible_facts.env.HOME }}/.gitconfig-personal"
-            - "{{ ansible_facts.env.HOME }}/.config/bat"
-            - "{{ ansible_facts.env.HOME }}/.config/bottom"
-            - "{{ ansible_facts.env.HOME }}/.config/btop/themes/catppuccin_macchiato.theme"
-            - "{{ ansible_facts.env.HOME }}/.config/fastfetch"
-            - "{{ ansible_facts.env.HOME }}/.config/fish/config.fish"
-            - "{{ ansible_facts.env.HOME }}/.config/fish/conf.d/catppuccin.fish"
-            - "{{ ansible_facts.env.HOME }}/.config/gh/config.yml"
-            - "{{ ansible_facts.env.HOME }}/.config/git/ignore"
-            - "{{ ansible_facts.env.HOME }}/.config/lazygit"
-            - "{{ ansible_facts.env.HOME }}/.config/nvim"
-            - "{{ ansible_facts.env.HOME }}/.config/starship.toml"
-            - "{{ ansible_facts.env.HOME }}/.config/wezterm"
-            - "{{ ansible_facts.env.HOME }}/.tmux.conf"
-          register: existing_configs
+    # a tmux server that was started before tpm existed doesn't have this
+    # set, and tpm's scripts refuse to run without it
+    - name: Point a running tmux server at the plugin directory
+      ansible.builtin.shell:
+        cmd: "tmux list-sessions >/dev/null 2>&1 && tmux set-environment -g TMUX_PLUGIN_MANAGER_PATH {{ ansible_facts.env.HOME }}/.tmux/plugins/ || true"
+      changed_when: false
 
-        - name: Remove existing config symlinks
-          ansible.builtin.file:
-            path: "{{ item.item }}"
-            state: absent
-          loop: "{{ existing_configs.results }}"
-          loop_control:
-            label: "{{ item.item }}"
-          when: item.stat.exists and item.stat.islnk
+    - name: Install tmux plugins
+      ansible.builtin.command:
+        cmd: "{{ ansible_facts.env.HOME }}/.tmux/plugins/tpm/bin/install_plugins"
+      register: tpm_install
+      changed_when: "'download success' in tpm_install.stdout"
 
-        - name: Back up existing configs that aren't symlinks
-          ansible.builtin.command:
-            cmd: "mv {{ item.item }} {{ item.item }}.bak-{{ ansible_facts.date_time.epoch }}"
-          changed_when: true
-          loop: "{{ existing_configs.results }}"
-          loop_control:
-            label: "{{ item.item }}"
-          when: item.stat.exists and not item.stat.islnk
-
-        - name: Stow Local Configs
-          ansible.builtin.command:
-            cmd: "stow -v -t {{ lookup('env', 'HOME') }} {{ item }}"
-            chdir: "{{ dotfiles_dir }}"
-          loop: "{{ stow_packages }}"
-          register: stow_result
-          changed_when: "'LINK' in stow_result.stderr"
-
-        # zellij/ isn't a stow package (windows zellij.exe reads it in place on
-        # WSL), so native linux links its config here instead
-        - name: Link the zellij config on native linux
-          when: not is_wsl
-          block:
-            - name: Ensure zellij config directory exists
-              ansible.builtin.file:
-                path: "{{ ansible_facts.env.HOME }}/.config/zellij"
-                state: directory
-                mode: '0755'
-
-            # keybinds/ used to be a real directory holding a written custom.kdl.
-            # drop that copy so the link below can replace the empty directory
-            - name: Look for an old written keybinds directory
-              ansible.builtin.stat:
-                path: "{{ ansible_facts.env.HOME }}/.config/zellij/keybinds"
-                follow: false
-              register: zellij_keybinds_dest
-
-            - name: Remove the old written custom.kdl
-              ansible.builtin.file:
-                path: "{{ ansible_facts.env.HOME }}/.config/zellij/keybinds/custom.kdl"
-                state: absent
-              when: zellij_keybinds_dest.stat.isdir | default(false)
-
-            # force only replaces an empty directory; anything else in there fails
-            - name: Link zellij config.kdl, layouts and keybinds
-              ansible.builtin.file:
-                src: "{{ dotfiles_dir }}/zellij/{{ item }}"
-                dest: "{{ ansible_facts.env.HOME }}/.config/zellij/{{ item }}"
-                state: link
-                force: "{{ item == 'keybinds' }}"
-              loop: [config.kdl, layouts, keybinds]
-
-        # needs the config stowed above, plus node (npm servers), go (gopls) and
-        # python3-venv (python servers) from earlier tasks. plugins go to the
-        # versions in lazy-lock.json; --upgrade updates them and rewrites the lockfile
-        #
-        # both nvim tasks run under coreutils timeout so a hung nvim gets killed
-        # (exit 124) instead of stalling the run. ansible's own task timeout gives
-        # up on the task but can leave nvim running behind it
-        - name: Install neovim plugins
-          ansible.builtin.command:
-            argv:
-              - timeout
-              - --kill-after=30s
-              - 15m
-              - nvim
-              - --headless
-              - -c
-              - "lua require('config.bootstrap').plugins({ upgrade = {{ upgrade | bool | lower }} })"
-          environment:
-            PATH: "{{ nvim_install_path }}"
-          register: nvim_plugins
-          changed_when: "'bootstrap: plugins changed 0' not in nvim_plugins.stdout"
-
-        # language servers, debug adapters and treesitter parsers listed in
-        # nvim/.config/nvim/lua/config/tools.lua; only missing ones are installed.
-        # 40m: a fresh machine installs everything, and bootstrap.lua itself waits
-        # up to 10m each for mason, the parsers and (on --upgrade) parser updates
-        - name: Install neovim language servers and parsers
-          ansible.builtin.command:
-            argv:
-              - timeout
-              - --kill-after=30s
-              - 40m
-              - nvim
-              - --headless
-              - -c
-              - "lua require('config.bootstrap').run({ upgrade = {{ upgrade | bool | lower }} })"
-          environment:
-            PATH: "{{ nvim_install_path }}"
-          register: nvim_bootstrap
-          changed_when: "'bootstrap: installed 0' not in nvim_bootstrap.stdout"
-
-        # btop saves its settings back to btop.conf on exit, so only this one
-        # line is managed; btop fills in the rest
-        - name: Select the btop theme
-          ansible.builtin.lineinfile:
-            path: "{{ ansible_facts.env.HOME }}/.config/btop/btop.conf"
-            regexp: '^color_theme\s*='
-            line: 'color_theme = "catppuccin_macchiato"'
-            create: true
-            mode: '0644'
-
-        # a tmux server that was started before tpm existed doesn't have this
-        # set, and tpm's scripts refuse to run without it
-        - name: Point a running tmux server at the plugin directory
-          ansible.builtin.shell:
-            cmd: "tmux list-sessions >/dev/null 2>&1 && tmux set-environment -g TMUX_PLUGIN_MANAGER_PATH {{ ansible_facts.env.HOME }}/.tmux/plugins/ || true"
-          changed_when: false
-
-        - name: Install tmux plugins
-          ansible.builtin.command:
-            cmd: "{{ ansible_facts.env.HOME }}/.tmux/plugins/tpm/bin/install_plugins"
-          register: tpm_install
-          changed_when: "'download success' in tpm_install.stdout"
-
-        - name: Update tmux plugins
-          ansible.builtin.command:
-            cmd: "{{ ansible_facts.env.HOME }}/.tmux/plugins/tpm/bin/update_plugins all"
-          changed_when: true
-          when: upgrade | bool
-
-      always:
-        - name: Clean up temp files
-          ansible.builtin.file:
-            path: "{{ tmp.path }}"
-            state: absent
-          check_mode: false
+    - name: Update tmux plugins
+      ansible.builtin.command:
+        cmd: "{{ ansible_facts.env.HOME }}/.tmux/plugins/tpm/bin/update_plugins all"
+      changed_when: true
+      when: upgrade | bool
 
     - name: Report optional packages that didn't install
       vars:
-        failed: "{{ optional_install.results | selectattr('failed') | list }}"
+        results: "{{ (optional_install.results | default([])) + (arch_optional_install.results | default([])) }}"
+        failed: "{{ results | selectattr('failed', 'defined') | selectattr('failed') | list }}"
       ansible.builtin.debug:
         msg: "{{ failed | map(attribute='item') | zip(failed | map(attribute='msg', default='failed')) | map('join', ': ') | list }}"
       when: failed | length > 0

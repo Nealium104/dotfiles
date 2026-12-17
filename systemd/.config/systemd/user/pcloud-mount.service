@@ -1,0 +1,24 @@
+[Unit]
+Description=rclone: pCloud FUSE Mount
+Documentation=man:rclone(1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+ExecStartPre=/usr/bin/mkdir -p %h/pcloud
+ExecStart=%h/.local/share/mise/shims/rclone mount pcloud: %h/pcloud \
+    --vfs-cache-mode full \
+    --vfs-cache-max-size 50G \
+    --vfs-cache-max-age 24h \
+    --vfs-read-chunk-size 32M \
+    --vfs-read-chunk-size-limit off \
+    --dir-cache-time 1h \
+    --log-level INFO \
+    --log-file %h/.config/rclone/pcloud-mount.log
+ExecStop=/usr/bin/fusermount -uz %h/pcloud
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

@@ -3,11 +3,13 @@
 path_prepend() { case ":$PATH:" in *":$1:"*) ;; *) PATH="$1:$PATH" ;; esac; }
 path_append() { case ":$PATH:" in *":$1:"*) ;; *) PATH="$PATH:$1" ;; esac; }
 
+path_prepend "$HOME/.opencode/bin"
+path_append "$HOME/go/bin" # what `go install` builds
+path_prepend "$HOME/.cargo/bin" # rustup, and what `cargo install` builds
 path_prepend "$HOME/.local/bin"
-path_prepend "$HOME/.cargo/bin" # before the aliases start
-path_prepend "$HOME/.local/share/fnm/aliases/default/bin" # the default node
-path_append /usr/local/go/bin
-path_append "$HOME/go/bin"
+# mise's tools, for scripts and other shells that don't run the rest of this
+# file. interactive shells put mise ahead of these below
+path_prepend "${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims"
 export PATH
 
 # local, machine specific settings
@@ -73,9 +75,9 @@ if ! shopt -oq posix; then
   fi
 fi
 
-# fnm switches node version on cd into a project with an .nvmrc or
-# .node-version; the default node is already on PATH from the top of this file
-command -v fnm >/dev/null && eval "$(fnm env --use-on-cd --shell bash)"
+# mise puts each tool at its pinned version on PATH, and switches to a
+# project's own versions on cd into it (mise.toml, .nvmrc, .node-version)
+command -v mise >/dev/null && eval "$(mise activate bash)"
 
 # fzf: ctrl-r history, ctrl-t files, alt-c directories. fd keeps .gitignore'd
 # files out of the list and bat previews the highlighted file
@@ -118,8 +120,6 @@ command -v wsl-open >/dev/null && export BROWSER=wsl-open
 
 export ANSIBLE_SSH_ARGS='-o ControlMaster=auto -o ControlPersist=60s -o ServerAliveInterval=5'
 
-[ -s "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
-
 command -v zoxide >/dev/null && eval "$(zoxide init bash)"
 
 # `f` suggests a fix for the last command, ctrl-x ctrl-x fixes the line being
@@ -129,6 +129,3 @@ command -v pay-respects >/dev/null && eval "$(pay-respects bash)"
 
 # after everything that touches the prompt
 command -v direnv >/dev/null && eval "$(direnv hook bash)"
-
-export PATH=$HOME/.opencode/bin:$PATH
-export PATH="$HOME/.local/bin:$PATH"

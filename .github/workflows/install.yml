@@ -9,7 +9,8 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
-      - run: pipx install ansible-lint
+      # with the ansible package, for the community collections the playbooks use
+      - run: pipx install ansible-lint && pipx inject ansible-lint ansible
       - run: make lint
 
   # a hosted runner is plain x86-64 Ubuntu with passwordless sudo: the same

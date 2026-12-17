@@ -1,0 +1,3 @@
+# WSL only
+[tools]
+"npm:wsl-open" = "latest" # .bashrc makes it $BROWSER, so links open on the windows side

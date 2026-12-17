@@ -1,0 +1,71 @@
+# every dev tool and its version, on any distro. `mise install` installs what's
+# missing; `mise upgrade` moves each tool to the newest release its version
+# allows: an exact pin stays put, "24" follows 24.x, "latest" follows releases.
+# `make install` and `make upgrade` run those. per-machine additions are in
+# ansible/files/mise/, linked into conf.d/ by the playbook
+#
+# where a tool has more than one backend, the registry's first choice is used
+# (`mise registry <tool>`): mostly aqua, which downloads the project's release
+# binary and checks it
+
+[settings]
+# switch node on cd into a project with an .nvmrc or .node-version, as fnm did
+idiomatic_version_file_enable_tools = ["node"]
+
+[tools]
+# runtimes
+node = "24"
+go = "1.27.5"
+# rustup underneath, so ~/.cargo and ~/.rustup stay where they were
+rust = { version = "stable", components = "rust-analyzer,rust-src" }
+# python itself stays the distro's; uv adds python3.13 for mason (setup.yml)
+uv = "0.12.23"
+
+neovim = "0.13.0"
+tree-sitter = "0.27.0"
+
+# command-line tools
+bat = "0.26.1"
+bottom = "0.14.9"
+delta = "0.20.1"
+difftastic = "0.69.0"
+dust = "1.2.6"
+eza = "0.23.5"
+fd = "10.5.0"
+fzf = "0.74.4"
+hyperfine = "1.21.0"
+lazygit = "0.67.0"
+rclone = "1.76.0"
+ripgrep = "15.2.0"
+sd = "1.0.0"
+starship = "1.26.0"
+tealdeer = "1.9.0"
+tokei = "15.0.0"
+watchexec = "2.8.0"
+xh = "0.26.2"
+yq = "4.54.3"
+zoxide = "0.10.0"
+hadolint = "2.16.1"
+"github:arl/gitmux" = "0.11.5" # git status in the tmux status bar
+"github:asciinema/asciinema" = "3.2.0"
+"github:svenstaro/genact" = "1.6.0" # looks busy: fake compiles, downloads, deploys
+"cargo:pay-respects" = "0.9.0" # `f` fixes the last command
+# the cargo backend fetches release binaries with this where it can
+cargo-binstall = "1.25.2"
+# mise's own shell completions need it
+usage = "latest"
+
+# python tools, each in its own venv (made with uv)
+ruff = "latest" # python formatter/linter, used by nvim (conform)
+ty = "latest"
+yt-dlp = "latest" # breaks when youtube changes, so it follows releases
+# with the ansible package, for the community collections the playbooks use
+"pipx:ansible-lint" = { version = "latest", uvx_args = "--with ansible" }
+
+# node tools, each with its own prefix, run with the node above
+"npm:@biomejs/biome" = "latest"
+"npm:@prettier/plugin-php" = "latest"
+"npm:git-standup" = "latest"
+"npm:obsidian-headless" = "latest"
+"npm:prettier" = "latest"
+"npm:typescript" = "latest"

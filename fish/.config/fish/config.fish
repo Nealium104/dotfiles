@@ -1,10 +1,15 @@
 # PATH (fish_add_path deduplicates automatically)
-fish_add_path -p "$HOME/.local/bin"
-fish_add_path -p "$HOME/.cargo/bin"
-fish_add_path -p "$HOME/.local/share/fnm/aliases/default/bin"
+fish_add_path -a "$HOME/go/bin" # what `go install` builds
 fish_add_path -p "$HOME/.opencode/bin"
-fish_add_path -a /usr/local/go/bin
-fish_add_path -a "$HOME/go/bin"
+fish_add_path -p "$HOME/.cargo/bin" # rustup, and what `cargo install` builds
+fish_add_path -p "$HOME/.local/bin"
+# mise's tools, for fish run without a terminal. interactive shells put mise
+# ahead of these below
+if set -q XDG_DATA_HOME
+    fish_add_path -p "$XDG_DATA_HOME/mise/shims"
+else
+    fish_add_path -p "$HOME/.local/share/mise/shims"
+end
 
 # Local, machine-specific settings
 if test -f ~/.config/fish/config.local.fish
@@ -51,9 +56,10 @@ if status is-interactive
         abbr -a kp keepassxc-cli
     end
 
-    # fnm switches node version on cd into a project with .nvmrc / .node-version
-    if command -q fnm
-        fnm env --use-on-cd --shell fish | source
+    # mise puts each tool at its pinned version on PATH, and switches to a
+    # project's own versions on cd into it (mise.toml, .nvmrc, .node-version)
+    if command -q mise
+        mise activate fish | source
     end
 
     # fzf: ctrl-r history, ctrl-t files, alt-c directories

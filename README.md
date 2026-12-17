@@ -1,7 +1,7 @@
 # dotfiles
 
-My development environment for Ubuntu, mostly under WSL: the tools, and the
-configs for them.
+My development environment for Arch and Ubuntu (native or under WSL): the
+tools, and the configs for them.
 
 ## Setup
 
@@ -22,6 +22,7 @@ After the first run, `make` covers everything:
 - `make upgrade`: also bring everything unpinned to its latest release
 - `make check`: show what install would change, without changing it
 - `make versions`: installed version of every tool next to the wanted one
+- `make outdated`: pinned tools that have a newer release
 - `make cleanup`: remove old copies of tools that have been replaced
 - `make cleanup-check`: show what cleanup would remove
 - `make lint`: shellcheck and ansible-lint
@@ -31,18 +32,27 @@ straight to `ansible-playbook`.
 
 ## How it works
 
-`install.sh` bootstraps Rust, then `uv`, then Ansible, and runs the playbook
-in `ansible/setup.yml`. The playbook installs the tools and links the configs
-into place.
+`install.sh` bootstraps [mise](https://mise.jdx.dev), then `uv` from mise,
+then Ansible, and runs the playbook in `ansible/setup.yml`. The playbook
+installs the system packages and the tools, and links the configs into place.
 
-- **What gets installed** is data, not code: every package list and version
-  pin is in `ansible/group_vars/all.yml`. To add a tool or bump a version,
-  edit that file and run `make install`.
+- **Dev tools** (neovim, node, go, rust, ripgrep, fd, ...) come from mise, at
+  the versions pinned in `mise/.config/mise/config.toml`, on every distro.
+  Edit that file (or run `mise use -g tool@version`, which edits it) and run
+  `make install`. Tools for only some machines are in `ansible/files/mise/`,
+  linked into `~/.config/mise/conf.d/`. Interactive shells run
+  `mise activate`; everything else gets mise's shims on PATH.
+- **System packages** (docker, fish, stow, compilers, ...) come from the
+  distro: `apt_packages` or `pacman_packages` in `ansible/group_vars/all.yml`,
+  alongside the other lists and pins. On Arch, `make upgrade` is a full
+  `pacman -Syu`, and the optional packages (some from the AUR) need paru.
 - **Configs** are the top-level directories (`bash/`, `nvim/`, `git/`, ...).
   Each is a [stow](https://www.gnu.org/software/stow/) package laid out as it
   should appear under `~`. To add one, create the directory, add it to
   `stow_packages`, and add its path to the conflict check in `setup.yml`.
-  `autohotkey/` is the exception: Windows-only scripts, copied rather than
+  The Hyprland desktop's packages (`hypr/`, `waybar/`, ...) are in
+  `stow_packages_desktop`, stowed on Arch only; its monitor layout and NVIDIA
+  variables are this machine's. `autohotkey/` is the exception: Windows-only scripts, copied rather than
   stowed.
 - **Replaced tools** go in `ansible/cleanup.yml`, which removes an old copy
   only once its replacement exists.

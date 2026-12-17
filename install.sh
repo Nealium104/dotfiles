@@ -44,44 +44,43 @@ fi
 # value of a top-level `key: value` line in group_vars
 pin() { awk -F': *' -v k="$1" '$1 == k { print $2 }' "$repo/ansible/group_vars/all.yml"; }
 
-# the bootstrap, in order: rust, then uv fetched with it, then ansible run from
-# uv. ansible installs everything else. each step is skipped when it's already
-# there; the playbook keeps rust and uv at their wanted versions after that
+# the bootstrap, in order: mise, then uv from mise, then ansible run from uv.
+# ansible installs everything else. each step is skipped when it's already
+# there; the playbook keeps the rest at their wanted versions after that
 
-# the playbook refreshes the apt cache itself, so this is only for a machine
-# that doesn't have these yet. the compiler is for tools with no release binary
-need=()
-command -v git >/dev/null || need+=(git)
-command -v curl >/dev/null || need+=(curl)
-command -v cc >/dev/null || need+=(build-essential)
-command -v cmake >/dev/null || need+=(cmake)
-[ -x /usr/bin/python3 ] || need+=(python3)
-if [ "${#need[@]}" -gt 0 ]; then
-  sudo apt update
-  sudo apt install -y "${need[@]}"
+# the playbook refreshes the package lists itself, so this is only for a
+# machine that doesn't have these yet. the compiler is for tools with no
+# release binary
+apt=() pacman=()
+command -v git >/dev/null || { apt+=(git); pacman+=(git); }
+command -v curl >/dev/null || { apt+=(curl); pacman+=(curl); }
+command -v cc >/dev/null || { apt+=(build-essential); pacman+=(base-devel); }
+command -v cmake >/dev/null || { apt+=(cmake); pacman+=(cmake); }
+[ -x /usr/bin/python3 ] || { apt+=(python3); pacman+=(python); }
+if [ "${#apt[@]}" -gt 0 ]; then
+  if command -v pacman >/dev/null; then
+    # no -y: syncing the lists without upgrading is a partial upgrade on arch
+    sudo pacman -S --needed --noconfirm "${pacman[@]}"
+  else
+    sudo apt update
+    sudo apt install -y "${apt[@]}"
+  fi
 fi
 
-# neither bin dir is on PATH yet in this shell on a fresh machine
-export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+# ~/.local/bin isn't on PATH yet in this shell on a fresh machine
+export PATH="$HOME/.local/bin:$PATH"
 
-if [ ! -x "$HOME/.cargo/bin/cargo" ]; then
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
+# mise installs and pins the dev tools (mise/.config/mise/config.toml). its
+# installer checks the download against the release's checksums
+mise_version=$(pin mise_version)
+if [ "$(mise --version 2>/dev/null | cut -d' ' -f1)" != "${mise_version#v}" ]; then
+  curl -fsSL https://mise.run | MISE_VERSION=$mise_version MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh
 fi
 
-# cargo-binstall fetches a rust tool's release binary instead of compiling it,
-# and compiles only when the project doesn't publish one
-binstall_version=$(pin binstall_version)
-if [ "$(cargo binstall -V 2>/dev/null)" != "${binstall_version#v}" ]; then
-  curl -L --proto '=https' --tlsv1.2 -sSf \
-    https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh |
-    BINSTALL_VERSION=$binstall_version bash
-fi
-
-# the version pinned in cargo_packages
-if [ ! -x "$HOME/.cargo/bin/uv" ]; then
-  uv_version=$(sed -nE 's/^ *- *\{ *name: *uv, .*version: *([^ }]+) *\}.*/\1/p' "$repo/ansible/group_vars/all.yml")
-  cargo binstall --no-confirm --locked --strategies crate-meta-data,compile "uv@$uv_version"
-fi
+# the uv pinned in mise's config, which isn't linked into place until the
+# playbook runs
+uv_version=$(sed -nE 's/^uv *= *"([^"]+)".*/\1/p' "$repo/mise/.config/mise/config.toml")
+uv() { mise exec "uv@$uv_version" -- uv "$@"; }
 
 # ansible-playbook belongs to ansible-core; the ansible package beside it adds
 # the community collections. --force takes over commands an earlier pipx
@@ -114,6 +113,8 @@ if [ -n "${become_pass+set}" ]; then
   trap 'rm -f "$pass_file"' EXIT
   printf '%s\n' "$become_pass" > "$pass_file"
   args+=(--become-password-file "$pass_file")
+  # for the AUR helper, which runs sudo itself (scripts/askpass.sh)
+  export INSTALL_BECOME_PASS_FILE="$pass_file"
 fi
 
 ansible-playbook "${args[@]}" "$playbook"

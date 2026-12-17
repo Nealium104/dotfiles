@@ -1,0 +1,3 @@
+# sourced by uwsm when it starts hyprland. the nvidia variables are in
+# environment.d/envvars.conf (environment/), which covers every user service
+export XDG_SESSION_TYPE=wayland

@@ -8,74 +8,29 @@ upgrade: false
 # can't delete them (permission denied on ~/.local/share/uv/tools/ansible-core)
 ansible_python_interpreter: /usr/bin/python3
 
-# a release tag; "stable" can't be compared against `nvim --version`
-neovim_version: v0.13.0
-
-fnm_version: v1.39.0
-node_version: 24
-
-go_version: 1.27.5
-
-fzf_version: 0.74.4
-
-yq_version: v4.54.3
-
-hadolint_version: v2.16.1
-
-tealdeer_version: v1.9.0
-
-rclone_version: v1.76.0
-
-gitmux_version: v0.11.5
-
-lazygit_version: 0.67.0
+# install.sh installs this before the playbook runs, and reads the pin from
+# here. every other dev tool, and its version, is in mise/.config/mise/config.toml
+mise_version: v2026.12.8
 
 # WSL only, and only when discord is installed on windows
 npiperelay_version: v0.1.0
-
-# install.sh installs this before the playbook runs, and reads the pin from here
-binstall_version: v1.25.2
 
 dotfiles_dir: "{{ playbook_dir | dirname }}"
 
 is_wsl: "{{ 'microsoft' in ansible_facts.kernel | lower }}"
 
-# where fnm keeps the default node; .bashrc puts the same directory on PATH
-node_bin: "{{ ansible_facts.env.HOME }}/.local/share/fnm/aliases/default/bin"
+is_arch: "{{ ansible_facts.os_family == 'Archlinux' }}"
 
-# PATH for the headless nvim install tasks: mason builds servers with npm (node),
-# go (gopls) and python; ruff and friends live in ~/.local/bin and ~/.cargo/bin
-nvim_install_path: "{{ [node_bin, '/usr/local/go/bin', ansible_facts.env.HOME ~ '/.cargo/bin',
-  ansible_facts.env.HOME ~ '/.local/bin', ansible_facts.env.PATH] | join(':') }}"
+# mise's shims run each tool at the version its config pins
+mise_shims: "{{ ansible_facts.env.HOME }}/.local/share/mise/shims"
 
-# single executables downloaded from a github release into ~/.local/bin. an
-# entry is reinstalled when `<name> --version` doesn't mention its version.
-# version_flag is for a tool that spells --version differently
-release_binaries:
-  - name: fzf
-    version: "{{ fzf_version }}"
-    url: "https://github.com/junegunn/fzf/releases/download/v{{ fzf_version }}/fzf-{{ fzf_version }}-linux_amd64.tar.gz"
-  - name: yq
-    version: "{{ yq_version }}"
-    url: "https://github.com/mikefarah/yq/releases/download/{{ yq_version }}/yq_linux_amd64"
-  - name: fnm # node version manager
-    version: "{{ fnm_version }}"
-    url: "https://github.com/Schniz/fnm/releases/download/{{ fnm_version }}/fnm-linux.zip"
-  - name: tldr # tealdeer
-    version: "{{ tealdeer_version }}"
-    url: "https://github.com/tealdeer-rs/tealdeer/releases/download/{{ tealdeer_version }}/tealdeer-linux-x86_64-musl"
-  - name: hadolint # lint dockerfiles
-    version: "{{ hadolint_version }}"
-    url: "https://github.com/hadolint/hadolint/releases/download/{{ hadolint_version }}/hadolint-linux-x86_64"
-  - name: gitmux # git status in the tmux status bar
-    version: "{{ gitmux_version }}"
-    url: "https://github.com/arl/gitmux/releases/download/{{ gitmux_version }}/gitmux_{{ gitmux_version }}_linux_amd64.tar.gz"
-    version_flag: -V
-  - name: lazygit # terminal UI for git
-    version: "{{ lazygit_version }}"
-    url: "https://github.com/jesseduffield/lazygit/releases/download/v{{ lazygit_version }}/lazygit_{{ lazygit_version }}_linux_x86_64.tar.gz"
+# PATH for tasks that run the tools: mise's first, then uv's ~/.local/bin
+# (ansible, python3.13) and ~/.cargo/bin (rustup, cargo install)
+tool_path: "{{ [mise_shims, ansible_facts.env.HOME ~ '/.local/bin', ansible_facts.env.HOME ~ '/.cargo/bin',
+  ansible_facts.env.PATH] | join(':') }}"
 
-core_packages:
+# system packages: what mise doesn't cover, from the distro
+apt_packages:
   - build-essential
   - cmake # for rust tools that have to be built from source
   - git
@@ -122,12 +77,96 @@ core_packages:
   - php-xml
   - php-zip
   - php-xdebug # nvim's php debugger attaches
+  # from the docker repo
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
 
-# nice to have: installed one at a time after core_packages, and one that fails is
-# listed at the end of the run instead of stopping it
-optional_packages:
+# the same for arch. php there has curl, mbstring and xml built in, and zip,
+# iconv and xdebug switched on by setup.yml. composer comes from setup.yml on
+# both, as ubuntu's is too old
+pacman_packages:
+  - base-devel
+  - cmake
+  - git
+  - stow
+  - tmux
+  - unzip
+  - jq
+  - curl
+  - socat
+  - bubblewrap
+  - keyutils
+  - util-linux
+  - python
+  - bash-completion
+  - dotnet-sdk # mason installs roslyn-language-server (C#) with dotnet
+  - shellcheck
+  - shfmt
+  - wl-clipboard # nvim's clipboard on wayland
+  - ffmpeg
+  - btop
+  - lua54
+  - luarocks
+  - yamllint
+  - pandoc-cli
+  - pv
+  - rsync
+  - moreutils
+  - mkcert
+  - direnv
+  - keepassxc
+  - fish
+  - github-cli
+  - incus
+  - cdrtools # incus VMs use it to build the agent:config virtual ISO
+  - fastfetch
+  - fontconfig # fc-cache, for the nerd fonts
+  - php
+  - xdebug
+  - docker
+  - docker-buildx
+  - docker-compose
+
+# the Hyprland desktop that the desktop stow packages below configure. arch
+# only, with the system packages
+pacman_desktop_packages:
+  - hyprland
+  - hyprpaper # wallpaper
+  - hyprpolkitagent # asks for passwords when an app needs root
+  - xdg-desktop-portal-hyprland # screen sharing and file pickers
+  - uwsm # starts the session from a login shell (~/.bash_profile)
+  - waybar # status bar
+  - swaync # notifications
+  - rofi # app launcher, clipboard picker
+  - cliphist # clipboard history
+  - wl-clipboard
+  - grim # screenshots: grim, slurp to pick the region, swappy to mark it up
+  - slurp
+  - swappy
+  - playerctl # media keys, waybar's now-playing
+  - brightnessctl # brightness keys, on a laptop
+  - woff2-font-awesome # waybar's icons
+  - pavucontrol # waybar's volume click
+  - kitty
+  - yazi # file manager, in kitty
+  - fuse3 # the pcloud mount (systemd/)
+
+# nice to have: installed one at a time after the system packages, and one that
+# fails is listed at the end of the run instead of stopping it
+apt_optional_packages:
   - sl # a steam locomotive for typing `sl` instead of `ls`
   - cbonsai # the bonsai at the top of the nvim dashboard
+
+# the same for arch, installed with paru so the AUR ones (cbonsai, vagrant)
+# come too; skipped where paru isn't installed. paru builds them without
+# stopping for review
+arch_optional_packages:
+  - sl
+  - cbonsai
+  - vagrant
 
 # third-party apt repos. the list file is rewritten before the first cache
 # update; the key is downloaded when it's missing, and again on --upgrade, so
@@ -162,60 +201,10 @@ apt_repos:
     key_dest: /etc/apt/keyrings/fish-shell.asc
     repo: "https://ppa.launchpadcontent.net/fish-shell/release-4/ubuntu {{ ansible_facts.distribution_release }} main"
 
-# installed with cargo-binstall: the project's release binary if possible
-# built from source where project doesn't have release binary
-# name is the crate, bin is the executable it installs
-cargo_packages:
-  - { name: tree-sitter-cli, bin: tree-sitter, version: 0.27.0 }
-  - { name: eza, bin: eza, version: 0.23.5 }
-  - { name: ripgrep, bin: rg, version: 15.2.0 }
-  - { name: fd-find, bin: fd, version: 10.5.0 }
-  - { name: zoxide, bin: zoxide, version: 0.10.0 }
-  - { name: starship, bin: starship, version: 1.26.0 }
-  # install.sh reads this line: it installs uv first, to run ansible from
-  - { name: uv, bin: uv, version: 0.12.23 }
-  - { name: bat, bin: bat, version: 0.26.1 }
-  - { name: git-delta, bin: delta, version: 0.20.1 }
-  - { name: bottom, bin: btm, version: 0.14.9 }
-  - { name: du-dust, bin: dust, version: 1.2.6 }
-  - { name: hyperfine, bin: hyperfine, version: 1.21.0 }
-  - { name: xh, bin: xh, version: 0.26.2 }
-  - { name: difftastic, bin: difft, version: 0.69.0 }
-  - { name: watchexec-cli, bin: watchexec, version: 2.8.0 }
-  - { name: sd, bin: sd, version: 1.0.0 }
-  - { name: tokei, bin: tokei, version: 15.0.0 }
-  - { name: asciinema, bin: asciinema, version: 3.2.0 }
-  - { name: pay-respects, bin: pay-respects, version: 0.9.0 } # `f` fixes the last command
-  - { name: genact, bin: genact, version: 1.6.0 } # looks busy: fake compiles, downloads, deploys
-
-# cargo_packages for native linux only. WSL installs the windows zellij.exe
-# with scoop (see scoop_packages below) and points it at zellij/ through a
-# symlink at its default config dir
-cargo_packages_native:
-  - { name: zellij, bin: zellij, version: 0.46.0 }
-
-# globally available python tools, ansible installed at install.sh
-uv_tools:
-  - ansible-lint
-  - ty
-  - ruff # python formatter/linter, used by nvim (conform)
-  - yt-dlp # here, not apt: it breaks when youtube changes, so it needs --upgrade
-
-# globally available node tools; language servers in nvim
-npm_packages:
-  - "@biomejs/biome"
-  - "@prettier/plugin-php"
-  - git-standup
-  - obsidian-headless
-  - prettier
-  - typescript
-
-npm_packages_wsl:
-  - wsl-open # .bashrc makes it $BROWSER, so links open on the windows side
-
 # written to ~/.local/share/bash-completion/completions/<name>, where
 # bash-completion loads them on first use (no shell startup cost)
 bash_completions:
+  - { name: mise, cmd: mise completion bash }
   - { name: uv, cmd: uv generate-shell-completion bash }
   - { name: uvx, cmd: uvx --generate-shell-completion bash } # uv one-offs
   - { name: starship, cmd: starship completions bash }
@@ -227,12 +216,12 @@ bash_completions:
   - { name: delta, cmd: delta --generate-completion bash }
   - { name: xh, cmd: xh --generate complete-bash }
   - { name: yq, cmd: yq shell-completion bash }
-  - { name: fnm, cmd: fnm completions --shell bash }
   - { name: zellij, cmd: zellij setup --generate-completion bash }
 
 # written to ~/.config/fish/completions/<name>.fish, where fish loads them
 # lazily on first use (cargo ships built-in with fish)
 fish_completions:
+  - { name: mise, cmd: mise completion fish }
   - { name: uv, cmd: uv generate-shell-completion fish }
   - { name: uvx, cmd: uvx --generate-shell-completion fish }
   - { name: starship, cmd: starship completions fish }
@@ -243,7 +232,6 @@ fish_completions:
   - { name: delta, cmd: delta --generate-completion fish }
   - { name: xh, cmd: xh --generate complete-fish }
   - { name: yq, cmd: yq shell-completion fish }
-  - { name: fnm, cmd: fnm completions --shell fish }
   - { name: zellij, cmd: zellij setup --generate-completion fish }
 
 # Windows-side packages installed with scoop (WSL only, no UAC)
@@ -277,9 +265,27 @@ stow_packages:
   - fastfetch
   - fish # real ~/.config/fish dirs so fish_variables stays out of the repo
   - gh # only config.yml; .gitignored hosts.yml holds login token
+  - mise # only config.toml; setup.yml links per-machine extras into conf.d
   - git
   - lazygit
   - nvim
   - starship
   - wezterm
   - tmux
+
+# directories stow packages put files into that other things write to as
+# well; setup.yml keeps them real directories, never links into this repo
+# (parents first: stow links the highest directory that doesn't exist yet)
+shared_stow_dirs:
+  - .config/git
+  - .local/share/bash-completion
+  - .local/share/bash-completion/completions
+
+# configs for the Hyprland desktop: arch only
+stow_packages_desktop:
+  - environment # environment.d: nvidia variables for the session
+  - hypr
+  - swappy
+  - systemd # user units; setup.yml enables them
+  - uwsm
+  - waybar

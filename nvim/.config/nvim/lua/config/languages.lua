@@ -27,7 +27,7 @@ return {
       parsers = { "bash" },
       formatters = { "shfmt" },
       indent = 4,
-      needs = { "shellcheck (apt)", "shfmt (apt)" },
+      needs = { "shellcheck (system)", "shfmt (system)" },
    },
    c = { parsers = { "c" } },
    csharp = {
@@ -35,7 +35,7 @@ return {
       mason = { "roslyn-language-server" }, -- started by roslyn.nvim, not lspconfig
       parsers = { "c_sharp" },
       indent = 4,
-      needs = { "dotnet-sdk-10.0 (apt)" }, -- mason installs roslyn as a nuget tool
+      needs = { "dotnet-sdk (system)" }, -- mason installs roslyn as a nuget tool
    },
    css = {
       filetypes = { "css" },
@@ -44,7 +44,7 @@ return {
       parsers = { "css" },
       formatters = { "biome" },
       indent = 2,
-      needs = { "biome (npm)" },
+      needs = { "biome (mise)" },
    },
    docker = {
       filetypes = { "dockerfile" },
@@ -52,7 +52,7 @@ return {
       parsers = { "dockerfile" },
       linters = { "hadolint" },
       indent = 2,
-      needs = { "hadolint (release binary)" },
+      needs = { "hadolint (mise)" },
    },
    fish = { parsers = { "fish" } },
    git = { parsers = { "gitcommit", "git_rebase", "diff" } }, -- fugitive buffers
@@ -62,7 +62,7 @@ return {
       parsers = { "go" },
       indent = 4,
       tabs = true,
-      needs = { "go (release)" }, -- mason builds gopls with it
+      needs = { "go (mise)" }, -- mason builds gopls with it
    },
    html = {
       filetypes = { "html" }, -- includes .mustache files (init.lua maps them to html)
@@ -70,7 +70,7 @@ return {
       parsers = { "html" },
       formatters = { "prettier" },
       indent = 4,
-      needs = { "prettier (npm)" },
+      needs = { "prettier (mise)" },
    },
    javascript = {
       filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact" },
@@ -80,7 +80,7 @@ return {
       parsers = { "javascript", "typescript", "tsx", "jsdoc" },
       formatters = { "biome" },
       indent = 2,
-      needs = { "node (fnm)", "biome (npm)" },
+      needs = { "node (mise)", "biome (mise)" },
    },
    json = {
       filetypes = { "json" },
@@ -89,7 +89,7 @@ return {
       parsers = { "json" },
       formatters = { "biome" },
       indent = 2,
-      needs = { "biome (npm)" },
+      needs = { "biome (mise)" },
    },
    kdl = { parsers = { "kdl" } }, -- zellij config and layouts
    lua = {
@@ -113,7 +113,7 @@ return {
       parsers = { "php", "phpdoc" },
       -- formatters: the project's own (vendor/bin), see plugins/conform.lua
       indent = 4,
-      needs = { "php-cli (apt)", "php-xdebug (apt)" },
+      needs = { "php (system)", "xdebug (system)" },
    },
    python = {
       filetypes = { "python" },
@@ -122,7 +122,7 @@ return {
       parsers = { "python" },
       formatters = { "ruff_organize_imports", "ruff_format" },
       indent = 4,
-      needs = { "ruff (uv_tools)", "python3-venv (apt)" },
+      needs = { "ruff (mise)", "python3-venv (system)" },
    },
    rust = {
       filetypes = { "rust" },
@@ -135,7 +135,7 @@ return {
       servers = { "sqls" },
       parsers = { "sql" },
       indent = 2,
-      needs = { "go (release)" }, -- mason builds sqls with it
+      needs = { "go (mise)" }, -- mason builds sqls with it
    },
    toml = { parsers = { "toml" } },
    vim = { parsers = { "vim", "vimdoc", "query" } }, -- help pages, treesitter queries
@@ -147,7 +147,7 @@ return {
       parsers = { "yaml" },
       formatters = { "prettier" },
       linters = { "yamllint" },
-      needs = { "prettier (npm)", "yamllint (apt)" },
+      needs = { "prettier (mise)", "yamllint (system)" },
    },
    yaml_ansible = {
       filetypes = { "yaml.ansible" },

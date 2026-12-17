@@ -8,18 +8,28 @@
 
   vars:
     home: "{{ ansible_facts.env.HOME }}"
-    wsl_open: "{{ node_bin }}/wsl-open"
+    wsl_open: "{{ mise_shims }}/wsl-open"
+
+    # what mise installs now, by the command each one gives. the copies these
+    # left in ~/.cargo/bin and ~/.local/bin go
+    mise_cargo_bins: [tree-sitter, eza, rg, fd, zoxide, starship, uv, uvx, bat, delta, btm, dust,
+                      hyperfine, xh, difft, watchexec, sd, tokei, asciinema, pay-respects, genact,
+                      zellij, cargo-binstall]
+    mise_local_bins: [fzf, yq, fnm, tldr, hadolint, gitmux, lazygit]
+    # uv tool installs; their links in ~/.local/bin go with the broken symlink
+    # sweep below
+    mise_uv_tools: [ansible-lint, ty, ruff, yt-dlp]
 
     old_files:
-      - { path: "{{ home }}/.local/bin/oh-my-posh", replaced_by: "{{ home }}/.cargo/bin/starship" }
-      - { path: "{{ home }}/.cache/oh-my-posh", replaced_by: "{{ home }}/.cargo/bin/starship" }
-      - { path: "{{ home }}/.local/bin/lsd", replaced_by: "{{ home }}/.cargo/bin/eza" }
-      - { path: "{{ home }}/.local/opt/lsd-v1.1.5", replaced_by: "{{ home }}/.cargo/bin/eza" }
-      - { path: "{{ home }}/.local/bin/fd", replaced_by: "{{ home }}/.cargo/bin/fd" }
-      - { path: "{{ home }}/.local/bin/tree-sitter", replaced_by: "{{ home }}/.cargo/bin/tree-sitter" }
-      - { path: "{{ home }}/.local/bin/zoxide", replaced_by: "{{ home }}/.cargo/bin/zoxide" }
-      - { path: "{{ home }}/.local/bin/uv", replaced_by: "{{ home }}/.cargo/bin/uv" }
-      - { path: "{{ home }}/.local/bin/uvx", replaced_by: "{{ home }}/.cargo/bin/uv" }
+      - { path: "{{ home }}/.local/bin/oh-my-posh", replaced_by: "{{ mise_shims }}/starship" }
+      - { path: "{{ home }}/.cache/oh-my-posh", replaced_by: "{{ mise_shims }}/starship" }
+      - { path: "{{ home }}/.local/bin/lsd", replaced_by: "{{ mise_shims }}/eza" }
+      - { path: "{{ home }}/.local/opt/lsd-v1.1.5", replaced_by: "{{ mise_shims }}/eza" }
+      - { path: "{{ home }}/.local/bin/fd", replaced_by: "{{ mise_shims }}/fd" }
+      - { path: "{{ home }}/.local/bin/tree-sitter", replaced_by: "{{ mise_shims }}/tree-sitter" }
+      - { path: "{{ home }}/.local/bin/zoxide", replaced_by: "{{ mise_shims }}/zoxide" }
+      - { path: "{{ home }}/.local/bin/uv", replaced_by: "{{ mise_shims }}/uv" }
+      - { path: "{{ home }}/.local/bin/uvx", replaced_by: "{{ mise_shims }}/uv" }
       - { path: "{{ home }}/.local/bin/gh", replaced_by: /usr/bin/gh }
       - { path: "{{ home }}/.local/opt/gh-v2.50.0", replaced_by: /usr/bin/gh }
       - { path: "{{ home }}/.local/opt/gh-v2.51.0", replaced_by: /usr/bin/gh }
@@ -28,9 +38,9 @@
       - { path: "{{ home }}/.local/opt/go-v1.22.5", replaced_by: /usr/local/go/bin/go }
       # node comes from fnm now. nvm's node versions and the global packages
       # in them go with it
-      - { path: "{{ home }}/.nvm", replaced_by: "{{ home }}/.local/bin/fnm" }
+      - { path: "{{ home }}/.nvm", replaced_by: "{{ mise_shims }}/node" }
       # the npm tldr client's page cache; tealdeer keeps its own
-      - { path: "{{ home }}/.tldr", replaced_by: "{{ home }}/.local/bin/tldr" }
+      - { path: "{{ home }}/.tldr", replaced_by: "{{ mise_shims }}/tldr" }
       - { path: "{{ home }}/.config/neofetch", replaced_by: /usr/bin/fastfetch }
       - { path: "{{ home }}/.config/wslu", replaced_by: "{{ wsl_open }}" }
       # install.sh runs ansible from uv now. the commands pipx linked that uv
@@ -55,10 +65,12 @@
         replaced_by: "{{ home }}/.local/share/nvim/mason/bin/lua-language-server"
       - path: "{{ home }}/downloads/lua-language-server"
         replaced_by: "{{ home }}/.local/share/nvim/mason/bin/lua-language-server"
+      # mise installs node now, and the global npm packages with it
+      - { path: "{{ home }}/.local/share/fnm", replaced_by: "{{ mise_shims }}/node" }
 
     old_root_files:
-      - { path: /etc/apt/sources.list.d/nodesource.list, replaced_by: "{{ home }}/.nvm/versions/node" }
-      - { path: /etc/apt/keyrings/nodesource.asc, replaced_by: "{{ home }}/.nvm/versions/node" }
+      - { path: /etc/apt/sources.list.d/nodesource.list, replaced_by: "{{ mise_shims }}/node" }
+      - { path: /etc/apt/keyrings/nodesource.asc, replaced_by: "{{ mise_shims }}/node" }
       # hand-added copies of repos that setup.yml now writes itself
       - { path: /etc/apt/sources.list.d/docker.sources, replaced_by: /etc/apt/sources.list.d/docker.list }
       # keyrings from before setup.yml kept every repo's key in /etc/apt/keyrings
@@ -73,22 +85,38 @@
       - { path: /usr/local/bin/luarocks-admin, replaced_by: /usr/bin/luarocks }
       - { path: /usr/local/share/lua/5.4/luarocks, replaced_by: /usr/bin/luarocks }
       - { path: /usr/local/bin/mkcert, replaced_by: /usr/bin/mkcert }
+      # mise installs these now
+      - { path: /usr/local/bin/nvim, replaced_by: "{{ mise_shims }}/nvim" }
+      - { path: /opt/nvim, replaced_by: "{{ mise_shims }}/nvim" }
+      - { path: /usr/local/go, replaced_by: "{{ mise_shims }}/go" }
 
     old_apt_packages:
-      - { name: nodejs, replaced_by: "{{ home }}/.nvm/versions/node" }
-      - { name: ripgrep, replaced_by: "{{ home }}/.cargo/bin/rg" }
-      - { name: fd-find, replaced_by: "{{ home }}/.cargo/bin/fd" }
-      - { name: zoxide, replaced_by: "{{ home }}/.cargo/bin/zoxide" }
-      - { name: fzf, replaced_by: "{{ home }}/.local/bin/fzf" }
-      - { name: bat, replaced_by: "{{ home }}/.cargo/bin/bat" }
+      - { name: nodejs, replaced_by: "{{ mise_shims }}/node" }
+      - { name: ripgrep, replaced_by: "{{ mise_shims }}/rg" }
+      - { name: fd-find, replaced_by: "{{ mise_shims }}/fd" }
+      - { name: zoxide, replaced_by: "{{ mise_shims }}/zoxide" }
+      - { name: fzf, replaced_by: "{{ mise_shims }}/fzf" }
+      - { name: bat, replaced_by: "{{ mise_shims }}/bat" }
       - { name: wslu, replaced_by: "{{ wsl_open }}" }
       - { name: neofetch, replaced_by: /usr/bin/fastfetch }
-      - { name: asciinema, replaced_by: "{{ home }}/.cargo/bin/asciinema" }
+      - { name: asciinema, replaced_by: "{{ mise_shims }}/asciinema" }
       # install.sh runs ansible from uv
       - { name: ansible, replaced_by: "{{ home }}/.local/bin/ansible-playbook" }
       - { name: ansible-core, replaced_by: "{{ home }}/.local/bin/ansible-playbook" }
       # the original bootstrap installed ansible with pipx; uv does that job now
-      - { name: pipx, replaced_by: "{{ home }}/.cargo/bin/uv" }
+      - { name: pipx, replaced_by: "{{ mise_shims }}/uv" }
+      # rclone's own .deb, which mise has replaced
+      - { name: rclone, replaced_by: "{{ mise_shims }}/rclone" }
+
+    # arch copies of tools mise installs now, which would otherwise sit behind
+    # mise's on PATH. one that another package needs stays, and is reported
+    old_pacman_packages:
+      - { name: nodejs, replaced_by: "{{ mise_shims }}/node" }
+      - { name: fd, replaced_by: "{{ mise_shims }}/fd" }
+      - { name: fzf, replaced_by: "{{ mise_shims }}/fzf" }
+      - { name: ripgrep, replaced_by: "{{ mise_shims }}/rg" }
+      - { name: rclone, replaced_by: "{{ mise_shims }}/rclone" }
+      - { name: neofetch, replaced_by: /usr/bin/fastfetch }
 
   tasks:
     - name: Remove replaced files
@@ -110,7 +138,26 @@
         label: "{{ item.path }}"
       when: item.replaced_by is exists
 
+    - name: Remove copies of tools mise installs now
+      ansible.builtin.file:
+        path: "{{ item.0 }}/{{ item.1 }}"
+        state: absent
+      loop: >-
+        {{ [home ~ '/.cargo/bin'] | product(mise_cargo_bins)
+           + [home ~ '/.local/bin'] | product(mise_local_bins) }}
+      loop_control:
+        label: "{{ item.0 }}/{{ item.1 }}"
+      when: (mise_shims ~ '/' ~ item.1) is exists
+
+    - name: Remove python tools uv installed that mise installs now
+      ansible.builtin.file:
+        path: "{{ home }}/.local/share/uv/tools/{{ item }}"
+        state: absent
+      loop: "{{ mise_uv_tools }}"
+      when: (mise_shims ~ '/' ~ item) is exists
+
     - name: Remove replaced apt packages
+      when: ansible_facts.os_family == 'Debian' and item.replaced_by is exists
       become: true
       ansible.builtin.apt:
         name: "{{ item.name }}"
@@ -118,7 +165,25 @@
       loop: "{{ old_apt_packages }}"
       loop_control:
         label: "{{ item.name }}"
-      when: item.replaced_by is exists
+
+    - name: Remove replaced pacman packages
+      when: ansible_facts.os_family == 'Archlinux' and item.replaced_by is exists
+      become: true
+      community.general.pacman:
+        name: "{{ item.name }}"
+        state: absent
+      loop: "{{ old_pacman_packages }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: pacman_removed
+      ignore_errors: true
+
+    - name: Report pacman packages that something else still needs
+      vars:
+        failed: "{{ pacman_removed.results | selectattr('failed', 'defined') | selectattr('failed') | list }}"
+      ansible.builtin.debug:
+        msg: "{{ failed | map(attribute='item.name') | zip(failed | map(attribute='msg', default='failed')) | map('join', ': ') | list }}"
+      when: failed | length > 0
 
     - name: Remove retired webi and envman files
       ansible.builtin.file:
