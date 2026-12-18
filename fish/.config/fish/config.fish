@@ -28,6 +28,10 @@ end
 set -gx EDITOR nvim
 set -gx WEZTERM_CONFIG_FILE ~/.config/wezterm/wezterm.lua
 set -gx ANSIBLE_SSH_ARGS '-o ControlMaster=auto -o ControlPersist=60s -o ServerAliveInterval=5'
+set -gx COLORTERM truecolor
+if set -q ZELLIJ; and not set -q TERM_PROGRAM
+    set -gx TERM_PROGRAM zellij
+end
 
 if command -q wsl-open
     set -gx BROWSER wsl-open
