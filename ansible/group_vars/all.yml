@@ -12,6 +12,9 @@ ansible_python_interpreter: /usr/bin/python3
 # here. every other dev tool, and its version, is in mise/.config/mise/config.toml
 mise_version: v2026.12.8
 
+# arch: the mirrors reflector picks from (setup.yml, /etc/xdg/reflector)
+reflector_country: US
+
 # WSL only, and only when discord is installed on windows
 npiperelay_version: v0.1.0
 
@@ -129,6 +132,17 @@ pacman_packages:
   - docker
   - docker-buildx
   - docker-compose
+  # system upkeep. setup.yml switches on their timers
+  - pacman-contrib # paccache (cache cleanup timer), checkupdates
+  - reflector # refreshes the mirror list weekly
+  - pkgfile # "command not found" says which package has it
+  - zram-generator # compressed swap in ram
+  - ufw # firewall: setup.yml denies incoming
+  - fwupd # firmware updates: fwupdmgr refresh && fwupdmgr update
+  - smartmontools # disk health: smartctl -a /dev/nvme0
+  - man-db
+  - man-pages
+  - linux-headers # for the dkms modules (v4l2loopback)
 
 # the Hyprland desktop that the desktop stow packages below configure. arch
 # only, with the system packages
@@ -153,6 +167,49 @@ pacman_desktop_packages:
   - kitty
   - yazi # file manager, in kitty
   - fuse3 # the pcloud mount (systemd/)
+  - hyprlock # lock screen
+  - hypridle # locks, then turns the screens off, when idle (hypr/hypridle.conf)
+  - hyprsunset # night light: hyprsunset -t 4500
+  - hyprpicker # pick a color off the screen
+  - xdg-desktop-portal-gtk # file pickers; the hyprland portal doesn't do them
+  - xdg-user-dirs
+  - gnome-keyring # secret service: app logins (slack, discord, git), unlocked at login
+  - udiskie # mounts usb drives when they're plugged in
+  - network-manager-applet # tray icon for wifi and the vpn
+  - networkmanager
+  - bluez
+  - bluez-utils
+  - pipewire
+  - pipewire-alsa
+  - pipewire-pulse
+  - pipewire-jack
+  - wireplumber
+  - qt5-wayland
+  - qt6-wayland
+  # theming: nwg-look sets the GTK theme, qt6ct the Qt one
+  # (QT_QPA_PLATFORMTHEME in environment.d)
+  - nwg-look
+  - qt6ct
+  - papirus-icon-theme
+  # fonts for the web and chat: the nerd fonts don't cover emoji or CJK
+  - noto-fonts
+  - noto-fonts-emoji
+  - noto-fonts-cjk
+  # apps
+  - firefox
+  - discord
+  - obsidian
+  - anki
+  - calibre
+  - mullvad-vpn
+  - obs-studio
+  - v4l2loopback-dkms # obs virtual camera
+  # audio production: lets the realtime group (setup.yml) run audio threads at
+  # realtime priority, so small buffers don't crackle. reaper is in the AUR list
+  - realtime-privileges
+  - dragonfly-reverb # reverb plugins (LV2/VST) for reaper
+  - imagemagick
+  - 7zip
 
 # nice to have: installed one at a time after the system packages, and one that
 # fails is listed at the end of the run instead of stopping it
@@ -167,6 +224,18 @@ arch_optional_packages:
   - sl
   - cbonsai
   - vagrant
+  - bluetuith # bluetooth tui
+  - slack-desktop
+  - spotify
+  - zoom
+  - transcribe
+  - reaper # daw; use its JACK backend, which pipewire-jack provides
+  # from multilib, which has to be switched on in /etc/pacman.conf
+  - steam
+  - gamemode
+  - lib32-gamemode
+  - mangohud
+  - lib32-mangohud
 
 # third-party apt repos. the list file is rewritten before the first cache
 # update; the key is downloaded when it's missing, and again on --upgrade, so

@@ -108,8 +108,9 @@
       # rclone's own .deb, which mise has replaced
       - { name: rclone, replaced_by: "{{ mise_shims }}/rclone" }
 
-    # arch copies of tools mise installs now, which would otherwise sit behind
-    # mise's on PATH. one that another package needs stays, and is reported
+    # arch packages something else replaces: copies of tools mise installs
+    # now (which would sit behind mise's on PATH), and desktop leftovers. one
+    # that another package needs stays, and is reported
     old_pacman_packages:
       - { name: nodejs, replaced_by: "{{ mise_shims }}/node" }
       - { name: fd, replaced_by: "{{ mise_shims }}/fd" }
@@ -117,6 +118,23 @@
       - { name: ripgrep, replaced_by: "{{ mise_shims }}/rg" }
       - { name: rclone, replaced_by: "{{ mise_shims }}/rclone" }
       - { name: neofetch, replaced_by: /usr/bin/fastfetch }
+      # one AUR helper: paru, which setup.yml uses
+      - { name: yay, replaced_by: /usr/bin/paru }
+      - { name: yay-debug, replaced_by: /usr/bin/paru }
+      - { name: paru-debug, replaced_by: /usr/bin/paru }
+      # the desktop uses swaync for notifications and kitty for a terminal
+      - { name: mako, replaced_by: /usr/bin/swaync }
+      - { name: foot, replaced_by: /usr/bin/kitty }
+      # debug symbols left from a hyprland-git build; hyprland is from the repos now
+      - { name: hyprland-git-debug, replaced_by: /usr/bin/Hyprland }
+      - { name: aquamarine-git-debug, replaced_by: /usr/bin/Hyprland }
+      - { name: hyprcursor-git-debug, replaced_by: /usr/bin/Hyprland }
+      - { name: hyprgraphics-git-debug, replaced_by: /usr/bin/Hyprland }
+      - { name: hyprland-qt-support-git-debug, replaced_by: /usr/bin/Hyprland }
+      - { name: hyprland-qtutils-git-debug, replaced_by: /usr/bin/Hyprland }
+      - { name: hyprlang-git-debug, replaced_by: /usr/bin/Hyprland }
+      - { name: hyprutils-git-debug, replaced_by: /usr/bin/Hyprland }
+      - { name: hyprwayland-scanner-git-debug, replaced_by: /usr/bin/Hyprland }
 
   tasks:
     - name: Remove replaced files

@@ -106,6 +106,7 @@
         "menu": "on-click",
         "menu-file": "$HOME/.config/waybar/power_menu.xml",
         "menu-actions": {
+            "lock": "loginctl lock-session",
             "logout": "uwsm stop",
             "suspend": "systemctl suspend",
             "reboot": "systemctl reboot",

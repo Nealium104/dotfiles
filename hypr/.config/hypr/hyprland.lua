@@ -69,6 +69,8 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd("hyprpaper")
     -- start each session with an empty clipboard history, then record new copies
     hl.exec_cmd("cliphist wipe; wl-paste --watch cliphist store")
+    hl.exec_cmd("udiskie") -- mounts usb drives as they're plugged in
+    hl.exec_cmd("nm-applet") -- wifi and vpn, in waybar's tray
 end)
 
 
@@ -296,6 +298,7 @@ hl.bind(mainMod .. " + R",      hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + F",      hl.dsp.window.fullscreen({ mode = "maximized" }))
 hl.bind(mainMod .. " + space",  hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mainMod .. " + P",      hl.dsp.window.pseudo())
+hl.bind(mainMod .. " + CTRL + L", hl.dsp.exec_cmd("loginctl lock-session")) -- hyprlock, through hypridle
 
 -- Vim-style focus (SUPER + hjkl) and window movement (SUPER + SHIFT + hjkl)
 local vimDirs = { H = "left", J = "down", K = "up", L = "right" }

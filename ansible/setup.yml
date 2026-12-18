@@ -135,6 +135,15 @@
             upgrade: true
           when: upgrade | bool
 
+        # pipewire-jack replaces jack2, and pacman stops to ask before removing
+        # it, which --noconfirm answers no. -dd because what needs jack
+        # (ffmpeg, obs, waybar) takes pipewire-jack, installed just below
+        - name: Remove jack2 for pipewire-jack
+          ansible.builtin.command:
+            cmd: pacman -Rdd --noconfirm jack2
+          when: "'jack2' in ansible_facts.packages and 'pipewire-jack' not in ansible_facts.packages"
+          changed_when: true
+
         - name: Install pacman packages
           community.general.pacman:
             name: "{{ pacman_packages + pacman_desktop_packages }}"
@@ -166,6 +175,111 @@
       register: arch_optional_install
       changed_when: "'there is nothing to do' not in arch_optional_install.stdout + arch_optional_install.stderr"
       ignore_errors: true
+
+    # the packages come with the system packages above
+    - name: Set up the arch system
+      when: is_arch
+      become: true
+      block:
+        - name: Turn on color and per-package lists in pacman's output
+          ansible.builtin.replace:
+            path: /etc/pacman.conf
+            regexp: '^#(Color|VerbosePkgLists)$'
+            replace: '\1'
+
+        # compressed swap in ram, used ahead of the swap partition. takes
+        # effect now on the first run; a change to it needs a reboot
+        - name: Configure zram swap
+          ansible.builtin.copy:
+            dest: /etc/systemd/zram-generator.conf
+            content: |
+              [zram0]
+              zram-size = min(ram / 2, 8192)
+              compression-algorithm = zstd
+            mode: '0644'
+          register: zram_conf
+
+        - name: Start zram swap
+          ansible.builtin.systemd_service:
+            name: systemd-zram-setup@zram0.service
+            state: started
+            daemon_reload: "{{ zram_conf.changed }}"
+
+        # reflector.timer rewrites the mirror list weekly with these
+        - name: Configure reflector
+          ansible.builtin.copy:
+            dest: /etc/xdg/reflector/reflector.conf
+            content: |
+              --save /etc/pacman.d/mirrorlist
+              --protocol https
+              --country {{ reflector_country }}
+              --age 12
+              --latest 20
+              --sort rate
+              --number 10
+            mode: '0644'
+
+        # the timer updates it weekly; this fills it the first time
+        - name: Download the pkgfile database
+          ansible.builtin.command:
+            cmd: pkgfile --update
+            creates: /var/cache/pkgfile/core.files
+
+        # optional, so login still works if the keyring is missing. the
+        # session line unlocks the login keyring with the password just typed
+        - name: Unlock gnome-keyring with the login password
+          ansible.builtin.lineinfile:
+            path: /etc/pam.d/login
+            line: "{{ item.line }}"
+            insertafter: "{{ item.after }}"
+          loop:
+            - { line: "auth       optional     pam_gnome_keyring.so", after: '^auth\s+include\s+system-local-login' }
+            - { line: "session    optional     pam_gnome_keyring.so auto_start", after: '^session\s+include\s+system-local-login' }
+          loop_control:
+            label: "{{ item.line }}"
+
+        # deny incoming, allow outgoing. docker writes its own rules for
+        # published ports, which skip ufw's; incus containers on incusbr0 need
+        # it let in for dhcp and dns, and routed out
+        - name: Deny incoming connections
+          community.general.ufw:
+            default: deny
+            direction: incoming
+
+        - name: Allow outgoing connections
+          community.general.ufw:
+            default: allow
+            direction: outgoing
+
+        - name: Let incus containers reach the host
+          community.general.ufw:
+            rule: allow
+            direction: in
+            interface: incusbr0
+
+        - name: Let incus containers out
+          community.general.ufw:
+            rule: allow
+            route: true
+            interface_in: incusbr0
+
+        - name: Turn on the firewall
+          community.general.ufw:
+            state: enabled
+
+        - name: Enable system services and timers
+          ansible.builtin.systemd_service:
+            name: "{{ item }}"
+            state: started
+            enabled: true
+          loop:
+            - NetworkManager.service
+            - bluetooth.service
+            - ufw.service
+            - fstrim.timer # trims the ssd weekly
+            - paccache.timer # keeps the last 3 versions of each package in the cache
+            - reflector.timer
+            - pkgfile-update.timer
 
     - name: Ensure ~/.local/bin exists
       ansible.builtin.file:
@@ -322,7 +436,7 @@
         enabled: true
         daemon_reload: true
       loop: >-
-        {{ ['waybar.service', 'hyprpolkitagent.service']
+        {{ ['waybar.service', 'hyprpolkitagent.service', 'hypridle.service', 'gnome-keyring-daemon.socket']
            + (['pcloud-mount.service'] if (ansible_facts.env.HOME ~ '/.config/rclone/rclone.conf') is exists else []) }}
       when: is_arch
 
@@ -882,6 +996,15 @@
         name: "{{ lookup('env', 'USER') }}"
         groups: incus-admin
         append: true
+
+    # realtime-privileges makes the group; takes effect at the next login
+    - name: Add current user to realtime group
+      become: true
+      ansible.builtin.user:
+        name: "{{ lookup('env', 'USER') }}"
+        groups: realtime
+        append: true
+      when: is_arch
 
     # ubuntu's package starts it; arch's leaves that to you
     - name: Start incus when it's first used
